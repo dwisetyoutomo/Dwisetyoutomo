@@ -1,4 +1,4 @@
-name: Deploy Portfolio V2.6
+name: Deploy Portfolio V3.1
 on:
   workflow_dispatch:
 permissions:
@@ -12,15 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Verify approved production package
+      - name: Verify approved V3.1 package
         run: |
-          echo '2b1bb898933b666c6db9fdc6c5c8305ac91870f2d368cd0e030c0270b03048fa  Portfolio_V2.6_Production_Ready.zip' | sha256sum --check --strict
-          unzip -t Portfolio_V2.6_Production_Ready.zip
+          set -euo pipefail
+          echo '27d00d6dbfb21c43b77f430f7c8bff9499f54db44ad0804ec8f3abdffba611b8  Portfolio_V3.1_Release_Candidate.zip' | sha256sum --check --strict
+          unzip -t Portfolio_V3.1_Release_Candidate.zip
           mkdir -p _site
-          unzip -q Portfolio_V2.6_Production_Ready.zip -d _site
-          test -f _site/index.html
-          test -f _site/.nojekyll
-          test "$(find _site -type f | wc -l)" -eq 28
+          unzip -q Portfolio_V3.1_Release_Candidate.zip -d _site
+          for file in index.html work.html resume.html case-studies.html contact.html .nojekyll style.css site.js downloads/Dwi_Setyo_Utomo_Resume.pdf assets/showreel-v2-web.mp4; do
+            test -f "_site/$file"
+          done
+          test "$(find _site -type f | wc -l)" -eq 34
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

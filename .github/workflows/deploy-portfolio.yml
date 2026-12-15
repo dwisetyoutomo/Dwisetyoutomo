@@ -1,4 +1,4 @@
-name: Deploy Portfolio V3.1
+name: Deploy Portfolio V3.2
 on:
   workflow_dispatch:
 permissions:
@@ -12,17 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Verify approved V3.1 package
+      - name: Verify approved V3.2 package
         run: |
           set -euo pipefail
-          echo '27d00d6dbfb21c43b77f430f7c8bff9499f54db44ad0804ec8f3abdffba611b8  Portfolio_V3.1_Release_Candidate.zip' | sha256sum --check --strict
-          unzip -t Portfolio_V3.1_Release_Candidate.zip
+          echo '39d93b35ff1aab6814dd96044e799f43760ec6e894043571f0fbf50cf0b629b1  Portfolio_V3.2_Release_Candidate.zip' | sha256sum --check --strict
+          unzip -t Portfolio_V3.2_Release_Candidate.zip
           mkdir -p _site
-          unzip -q Portfolio_V3.1_Release_Candidate.zip -d _site
-          for file in index.html work.html resume.html case-studies.html contact.html .nojekyll style.css site.js downloads/Dwi_Setyo_Utomo_Resume.pdf assets/showreel-v2-web.mp4; do
+          unzip -q Portfolio_V3.2_Release_Candidate.zip -d _site
+          for file in index.html work.html resume.html case-studies.html contact.html .nojekyll style.css site.js downloads/Dwi_Setyo_Utomo_Resume.pdf assets/showreel-v2-web.mp4 assets/tools/claude.svg assets/tools/gemini.svg assets/tools/flow.png; do
             test -f "_site/$file"
           done
-          test "$(find _site -type f | wc -l)" -eq 34
+          test "$(find _site -type f | wc -l)" -eq 47
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

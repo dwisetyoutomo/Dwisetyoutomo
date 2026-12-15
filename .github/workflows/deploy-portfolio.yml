@@ -1,4 +1,4 @@
-name: Deploy Portfolio V3.5
+name: Deploy Portfolio V3.6
 on:
   workflow_dispatch:
 permissions:
@@ -12,13 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Verify approved V3.5 package
+      - name: Verify approved V3.6 package
         run: |
           set -euo pipefail
-          echo '243bcc8df72dd9472ebebe9b05bd4e46ee0f14687b6132aa001cc96c97b0491b  Portfolio_V3.5_Portofolio_Release_Candidate.zip' | sha256sum --check --strict
-          unzip -t Portfolio_V3.5_Portofolio_Release_Candidate.zip
+          echo '02a6c7150bdf1e8f48302886b0571837ddcd1042fc5eab787a225ed78b6497f2  Portfolio_V3.6_Review.zip' | sha256sum --check --strict
+          unzip -t Portfolio_V3.6_Review.zip
           mkdir -p _site
-          unzip -q Portfolio_V3.5_Portofolio_Release_Candidate.zip -d _site
+          unzip -q Portfolio_V3.6_Review.zip -d _site
           for file in index.html work.html resume.html case-studies.html contact.html .nojekyll style.css site.js downloads/Dwi_Setyo_Utomo_Resume.pdf assets/showreel-v2-web.mp4 assets/tools/claude.svg assets/tools/gemini.svg assets/tools/flow.png; do
             test -f "_site/$file"
           done

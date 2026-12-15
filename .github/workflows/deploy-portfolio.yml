@@ -1,0 +1,41 @@
+name: Deploy Portfolio V2.6
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: portfolio-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify approved production package
+        run: |
+          echo '2b1bb898933b666c6db9fdc6c5c8305ac91870f2d368cd0e030c0270b03048fa  Portfolio_V2.6_Production_Ready.zip' | sha256sum --check --strict
+          unzip -t Portfolio_V2.6_Production_Ready.zip
+          mkdir -p _site
+          unzip -q Portfolio_V2.6_Production_Ready.zip -d _site
+          test -f _site/index.html
+          test -f _site/.nojekyll
+          test "$(find _site -type f | wc -l)" -eq 28
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy approved portfolio
+        id: deployment
+        uses: actions/deploy-pages@v4

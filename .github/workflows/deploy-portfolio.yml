@@ -1,13 +1,14 @@
-name: Deploy Portfolio - V3.13 FINAL or V3.12 rollback
+name: Deploy Portfolio - V3.14 FINAL or rollback
 on:
   workflow_dispatch:
     inputs:
       release:
         description: Release to publish
         required: true
-        default: v3.13
+        default: v3.14
         type: choice
         options:
+          - v3.14
           - v3.13
           - v3.12
 permissions:
@@ -38,8 +39,27 @@ jobs:
           cp approved-source/Portfolio_V3.13_RC1_URINDO.zip .
           cp approved-source/Portfolio_V3.13_RC1.4_Universal_Patch.zip .
           cp approved-source/Portfolio_V3.13_RC1.5_Editorial_Patch.zip .
+      - name: Checkout exact approved V3.14 RC6 source
+        if: inputs.release == 'v3.14'
+        uses: actions/checkout@v6
+        with:
+          repository: dwisetyoutomo/Portofolio-Staging
+          ref: e6070ac41ce989520e8ba48cfda982e6ad5c539b
+          path: approved-source
+          persist-credentials: false
+      - name: Prepare approved V3.14 packages and UI assets
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          test "$(git -C approved-source rev-parse HEAD)" = "e6070ac41ce989520e8ba48cfda982e6ad5c539b"
+          cp approved-source/Portfolio_V3.13_RC1_Core.zip .
+          cp approved-source/Portfolio_V3.13_RC1_URINDO.zip .
+          cp approved-source/Portfolio_V3.13_RC1.4_Universal_Patch.zip .
+          cp approved-source/Portfolio_V3.13_RC1.5_Editorial_Patch.zip .
+          cp approved-source/RC4_Profile_Studio.webp .
+          cp -R approved-source/ui-v314 .
       - name: Verify RC1 archives and assemble staging site
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           echo '422a331e4f2f5a338040ef87bb54fa4764159afefbde19d68006fbd5a3fafafd  Portfolio_V3.13_RC1_Core.zip' | sha256sum --check --strict
@@ -71,7 +91,7 @@ jobs:
               p.write_text(html,encoding='utf-8')
           PYTHON
       - name: Apply staging-only Beranda RC1.1 layout refinement
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           cat >> _site/technical.css <<'CSS'
@@ -118,7 +138,7 @@ jobs:
           p.write_text(html,encoding='utf-8')
           PYTHON
       - name: Apply RC1.2 resume navigation refinement
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
@@ -140,7 +160,7 @@ jobs:
           assert Path('_site/downloads/Dwi_Setyo_Utomo_Resume.pdf').is_file()
           PYTHON
       - name: Apply RC1.4 unified editorial resume and remove specialist CVs from published staging
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           echo '7198bc31f516d13cb1e89ea8b837ce170c328093a7c0035b7534de1efb194b90  Portfolio_V3.13_RC1.4_Universal_Patch.zip' | sha256sum --check --strict
@@ -185,7 +205,7 @@ jobs:
           assert sum(p.is_file() for p in root.rglob('*')) == 61
           PYTHON
       - name: Apply RC1.5 unified editorial UI to all five pages
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           echo '7b0fd66a35206039eae708a5f738fc10839aad21859cd3fbe4ebd6e633425956  Portfolio_V3.13_RC1.5_Editorial_Patch.zip' | sha256sum --check --strict
@@ -231,7 +251,7 @@ jobs:
           assert sum(p.is_file() for p in root.rglob('*')) == 63
           PYTHON
       - name: RC1.6 final navigation cleanup and acceptance checks
-        if: inputs.release == 'v3.13'
+        if: inputs.release == 'v3.13' || inputs.release == 'v3.14'
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
@@ -302,6 +322,465 @@ jobs:
           assert sha256(cv.read_bytes()).hexdigest() == cv_hash
           assert sum(p.is_file() for p in root.rglob('*')) == 63
           print('RC1.6 static acceptance checks passed: 5 pages, 63 files, one CV.')
+          PYTHON
+      - name: V3.14 RC1 - HR positioning and homepage first impression
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from hashlib import sha256
+          root = Path('_site')
+          p = root / 'index.html'
+          before = p.read_text(encoding='utf-8')
+          html = before
+          changes = [["<title>Dwi Setyo Utomo — Strategi Konten, Pemasaran Digital &amp; Kepemimpinan Kreatif</title>","<title>Dwi Setyo Utomo — Manajemen, Operasional Bisnis &amp; Pemasaran Digital</title>",1],["Dwi Setyo Utomo: pengalaman 10+ tahun lintas fungsi, koordinasi tim, strategi konten, pemasaran digital, e-commerce dan produksi kreatif berbantuan AI.","Dwi Setyo Utomo: pengalaman 10+ tahun lintas fungsi dalam bisnis, e-commerce, koordinasi tim dan pemasaran digital, didukung teknologi dan produksi kreatif.",3],["<p class=\"roleline\">Strategi Konten · Pemasaran Digital · Kepemimpinan Kreatif</p>","<p class=\"roleline\">Manajemen · Operasional Bisnis · Pemasaran Digital</p>",1],["<p class=\"lede\">Profesional dengan lebih dari 10 tahun pengalaman lintas fungsi dalam bisnis, e-commerce, pengelolaan tim dan pemasaran. Menggabungkan strategi konten dan produksi kreatif berbantuan AI. Terbuka untuk peran manajerial, strategis dan kreatif.</p>","<p class=\"lede\">Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan hingga manajemen tim, e-commerce dan pemasaran digital. Saya mengembangkan kanal penjualan, menata alur produksi, dan memanfaatkan teknologi untuk mendukung pekerjaan tim.</p>",1],["<small>Bisnis, e-commerce dan kreatif</small>","<small>Bisnis, operasional dan pemasaran</small>",1],["<p>Strategi, kepemimpinan dan hasil kerja</p>","<p>Pengelolaan tim, proses kerja dan pemasaran</p>",1],["<article><div><h3>Strategi konten</h3><p>Pilar konten, kalender, riset audiens dan evaluasi performa.</p></div></article><article><div><h3>Kepemimpinan kreatif</h3><p>Briefing, koordinasi produksi, pelatihan AI dan pengembangan alur kerja.</p></div></article><article><div><h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan marketplace, Meta Ads, Shopee Ads dan riset KOL.</p></div></article><article><div><h3>Produksi kreatif &amp; AI</h3><p>Video komersial, dokumentasi acara, editing dan motion graphics.</p></div></article>","<article><div><h3>Manajemen &amp; kepemimpinan</h3><p>Koordinasi tim, briefing, pembagian tugas, pelatihan dan evaluasi.</p></div></article><article><div><h3>Operasional bisnis</h3><p>Pengelolaan alur order, desain dan produksi serta pengembangan alat kerja.</p></div></article><article><div><h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan marketplace, iklan digital, strategi konten dan riset KOL.</p></div></article><article><div><h3>Produksi kreatif &amp; AI</h3><p>Video komersial, dokumentasi, penyuntingan dan motion graphics.</p></div></article>",1],["<p>Rekam jejak sebelum fokus pada manajemen konten.</p>","<p>Pengalaman mengelola proses produksi dan kanal penjualan.</p>",1]]
+          for old, new, count in changes:
+              assert html.count(old) == count, old
+              html = html.replace(old,new)
+          html = html.replace('3.13-rc1.6-staging','3.14-rc1-staging')
+          class Structure(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs = []
+              def handle_starttag(self,tag,attrs):
+                  self.refs.append((tag,tuple(attrs)))
+              def handle_endtag(self,tag):
+                  self.refs.append(('/'+tag,()))
+          a,b = Structure(),Structure()
+          a.feed(before)
+          b.feed(html)
+          # Permit only changed descriptive metadata; all link and asset targets remain identical.
+          def normalized(items):
+              return [(t,tuple((k,v) for k,v in attrs if not(t=='meta' and k=='content'))) for t,attrs in items]
+          assert normalized(a.refs) == normalized(b.refs)
+          for marker in ['10+ tahun','6–10 orang','6×','60 output','52 slot rencana · 26 unggahan tercatat','39 entri tim · 23 tercatat tayang','35 SKU diaudit','58','15 prioritas; bukan kerja sama']:
+              assert before.count(marker) == html.count(marker), marker
+          assert 'content="noindex,nofollow" name="robots"' in html
+          assert html.count('href="resume.html"') == before.count('href="resume.html"')
+          assert '3.14-rc1-staging' in html
+          other = {f:sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file() and f!=p}
+          p.write_text(html,encoding='utf-8')
+          assert len(other)==62
+          assert all(sha256(f.read_bytes()).hexdigest()==h for f,h in other.items())
+          print('V3.14 RC1 HR positioning: only index.html changed; navigation, assets, metrics and 62 other files preserved.')
+          PYTHON
+      - name: V3.14 RC2 - responsive hybrid Bento and interactive navigation
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          cp ui-v314/bento.css _site/bento.css
+          cp ui-v314/bento.js _site/bento.js
+          node --check _site/bento.js
+          node --check _site/site.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          import re
+          root = Path('_site')
+          pages = list(root.glob('*.html'))
+          assert len(pages) == 5
+          unchanged = {p: sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix != '.html' and p.name not in ('bento.css','bento.js')}
+          assert len(unchanged) == 58
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs = []
+                  self.text = []
+              def handle_starttag(self, tag, attrs):
+                  self.refs.append((tag, tuple(attrs)))
+              def handle_endtag(self, tag):
+                  self.refs.append(('/'+tag, ()))
+              def handle_data(self, data):
+                  self.text.append(data)
+          def refs(a):
+              return [(tag, tuple((k,v) for k,v in attrs if not (tag == 'meta' and k == 'content') and not (tag == 'body' and k == 'class'))) for tag,attrs in a.refs if not (tag in ('link','script') and any(v in ('bento.css?v=3142','bento.js?v=3142') for k,v in attrs))]
+          for p in pages:
+              before = p.read_text(encoding='utf-8')
+              html = before.replace('3.13-rc1.6-staging','3.14-rc2-staging').replace('3.14-rc1-staging','3.14-rc2-staging')
+              html,n = re.subn(r'(<body class="[^"]*ui-rc15)(">)',r'\1 ui-rc2\2',html)
+              assert n == 1, p
+              assert html.count('</head>') == 1 and html.count('</body>') == 1
+              html = html.replace('</head>','<link href="bento.css?v=3142" rel="stylesheet"/></head>')
+              html = html.replace('</body>','<script defer src="bento.js?v=3142"></script></body>')
+              assert '3.14-rc2-staging' in html and 'noindex,nofollow' in html
+              a,b = Audit(),Audit()
+              a.feed(before)
+              b.feed(html)
+              assert a.text == b.text, p
+              # Compare existing links and assets; only new CSS/JS references are allowed.
+              def targets(x):
+                  return [(tag,k,v) for tag,attrs in x.refs for k,v in attrs if k in ('href','src','poster','data-video','data-case') and v not in ('bento.css?v=3142','bento.js?v=3142')]
+              assert targets(a) == targets(b), p
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in unchanged.items())
+          assert sum(p.is_file() for p in root.rglob('*')) == 65
+          print('RC2: 5 responsive pages; original text, media links, CV and assets preserved; 65 files.')
+          PYTHON
+      - name: V3.14 RC3 - botanical editorial scenes and visual hierarchy
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          cp ui-v314/rc3.css _site/rc3.css
+          cp ui-v314/rc3.js _site/rc3.js
+          cp ui-v314/rc3-botanical.svg _site/assets/rc3-botanical.svg
+          node --check _site/rc3.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          from collections import Counter
+          import re
+          root = Path('_site')
+          pages = list(root.glob('*.html'))
+          assert len(pages) == 5
+          new_files = {'rc3.css','rc3.js','rc3-botanical.svg'}
+          untouched = {p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html' and p.name not in new_files}
+          assert len(untouched)==60
+          class Refs(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.targets=[]
+                  self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  self.targets.extend((tag,k,v) for k,v in attrs if k in ('href','src','poster','data-video','data-case') and v not in ('rc3.css?v=3143','rc3.js?v=3143'))
+          scenes={'index.html':'<section class="intro">','resume.html':'class="rr-hero"','work.html':'class="gallery-hero"','case-studies.html':'<section class="page-heading">','contact.html':'class="contact-hero"'}
+          def replace_once(text,old,new):
+              assert text.count(old)==1,old
+              return text.replace(old,new,1)
+          for p in pages:
+              before=p.read_text(encoding='utf-8')
+              html=replace_once(before,'3.14-rc2-staging','3.14-rc3-staging')
+              html=replace_once(html,'ui-rc15 ui-rc2"','ui-rc15 ui-rc2 ui-rc3"')
+              target=scenes[p.name]
+              new=target.replace('">',' rc3-scene">') if target.endswith('>') else target[:-1]+' rc3-scene"'
+              html=replace_once(html,target,new)
+              if p.name=='index.html':
+                  pattern=r'<section class="section" id="work-summary">.*?</section>'
+                  found=re.findall(pattern,html,flags=re.S)
+                  assert len(found)==1
+                  summary=found[0]
+                  metric='<div><strong>2 minggu</strong><span>Frekuensi photoshoot</span><small>Sebelumnya 3 bulan sekali</small></div>'
+                  assert summary.count(metric)==1
+                  summary=summary.replace(metric,'')
+                  banner='<div class="rc3-impact" aria-label="Perbandingan frekuensi photoshoot CGU"><div><small>Frekuensi photoshoot · Sebelum</small><strong>3 bulan</strong></div><span class="arrow" aria-hidden="true">→</span><div><small>Sesudah</small><strong class="after">2 minggu</strong></div></div>'
+                  summary=replace_once(summary,'<div class="key-results">',banner+'<div class="key-results">')
+                  html=html.replace(found[0],'')
+                  html=replace_once(html,'<section class="section" id="business-impact">',summary+'<section class="section" id="business-impact">')
+                  for heading,symbol in [('Manajemen &amp; kepemimpinan','01'),('Operasional bisnis','02'),('Pemasaran &amp; e-commerce','03'),('Produksi kreatif &amp; AI','04')]:
+                      old='<article><div><h3>'+heading+'</h3>'
+                      new='<article><div class="rc3-skill-mark" aria-hidden="true">'+symbol+'</div><div><h3>'+heading+'</h3>'
+                      html=replace_once(html,old,new)
+              if p.name=='contact.html':
+                  for label,symbol in [('Email','✉'),('WhatsApp','↗'),('Profil profesional','in')]:
+                      old='<article><div class="overline">'+label+'</div>'
+                      new='<article><span class="rc3-contact-mark" aria-hidden="true">'+symbol+'</span><div class="overline">'+label+'</div>'
+                      html=replace_once(html,old,new)
+              html=replace_once(html,'</head>','<link rel="stylesheet" href="rc3.css?v=3143"/></head>')
+              html=replace_once(html,'</body>','<script defer src="rc3.js?v=3143"></script></body>')
+              a,b=Refs(),Refs()
+              a.feed(before);b.feed(html)
+              assert Counter(a.targets)==Counter(b.targets),p
+              assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids)),p
+              assert 'noindex,nofollow' in html
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in untouched.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==68
+          print('RC3: five scene heroes, warm botanical artwork, impact comparison, contact layout, motion and filtering; original links, media, CV and IDs preserved.')
+          PYTHON
+      - name: V3.14 RC4 - studio portrait with preserved original foreground
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          echo '7347e08fb5b22c67f849ec18b2ff80d80628528fa8be83148854ee41a452fd11  RC4_Profile_Studio.webp' | sha256sum --check --strict
+          cp RC4_Profile_Studio.webp _site/assets/profile-dwi-studio-rc4.webp
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          root = Path('_site')
+          original = root / 'assets/profile-dwi.webp'
+          new = root / 'assets/profile-dwi-studio-rc4.webp'
+          assert original.is_file() and new.is_file()
+          preserved = {p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html' and p!=new}
+          assert len(preserved)==63
+          pages = sorted(root.glob('*.html'))
+          assert len(pages)==5
+          for p in pages:
+              html=p.read_text(encoding='utf-8')
+              assert html.count('3.14-rc3-staging')==1
+              html=html.replace('3.14-rc3-staging','3.14-rc4-staging')
+              if p.name in ('index.html','resume.html','contact.html'):
+                  assert html.count('src="assets/profile-dwi.webp"')==1, p
+                  html=html.replace('src="assets/profile-dwi.webp"','src="assets/profile-dwi-studio-rc4.webp"')
+              assert 'noindex,nofollow' in html
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('RC4: new profile photo in 3 pages; original portrait, CV, media, styles and JavaScript unchanged.')
+          PYTHON
+      - name: V3.14 RC5 - concise STAR case studies and natural language
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          from collections import Counter
+          import re
+          root=Path('_site')
+          p=root/'case-studies.html'
+          before=p.read_text(encoding='utf-8')
+          html=before
+          configs={
+          'cahaya':('Penataan produksi konten','Konten TikTok terlalu berfokus pada hard selling; photoshoot jarang.','Mengatur produksi dan koordinasi 6 anggota tim untuk tiga brand.','Menyusun pilar dan kalender konten, briefing serta pelatihan tim.','Frekuensi photoshoot berdasarkan keterangan kandidat; 52 slot kalender adalah rencana, bukan output selesai.',[0],'<div><strong>3 bulan → 2 minggu</strong><span>Interval photoshoot</span><small>Keterangan kandidat</small></div>'),
+          'silindo':('Produksi kreatif & dokumentasi','Kebutuhan materi kreatif dan dokumentasi acara.','Menghasilkan materi kreatif selama periode freelance.','Memadukan editing dan AI; untuk URINDO, melanjutkan materi tim sebelumnya.','60 output individu berdasarkan konfirmasi kandidat; performa publikasi belum tersedia.',[0,2],''),
+          'nuansa':('Pengembangan penjualan online','Bisnis percetakan membutuhkan kanal penjualan online.','Mengembangkan toko Shopee dan mendukung operasional produksi.','Mengoptimalkan katalog, desain, strategi penjualan dan Shopee Ads.','ROAS dan omzet berdasarkan keterangan kandidat; belum diverifikasi independen. Omzet bukan seluruhnya hasil iklan.',[2,0],''),
+          'jc-sticker':('Pengelolaan operasional & e-commerce','Bisnis mengembangkan penjualan dari offline ke online.','Mengoordinasikan alur order, desain, produksi dan 10 anggota tim.','Membangun kanal Facebook, Shopee dan Tokopedia serta mengelola Meta Ads.','Volume pesanan berdasarkan keterangan kandidat; omzet historis bukan atribusi iklan.',[3,2],'')
+          }
+          for id,(title,situation,task,action,note,indices,extra) in configs.items():
+              pattern=r'(<article class="business-case" id="'+id+r'">)(.*?)(</article>)'
+              m=re.search(pattern,html,re.S)
+              assert m,id
+              body=m.group(2)
+              core=re.fullmatch(r'(<h3>.*?</h3><p class="experience-role">.*?</p>)(<p><b>Hasil:</b>.*?</p>)<div class="key-results">(.*?)</div>(<p class="impact-context">.*?</p>)<details class="business-detail"><summary>.*?</summary>(.*?)</details>(.*)',body,re.S)
+              assert core,id
+              header,result,metrics,evidence,detail,tail=core.groups()
+              cards=re.findall(r'<div><strong>.*?</div>',metrics,re.S)
+              assert len(cards)==(3 if id=='silindo' else 4),id
+              primary=extra+''.join(cards[i] for i in indices)
+              secondary=''.join(c for i,c in enumerate(cards) if i not in indices)
+              assert len(re.findall(r'<strong>',primary))==2
+              star='<p class="star-topic">'+title+'</p><div class="star-outcomes key-results">'+primary+'</div><p class="star-evidence">'+note+'</p><div class="star-steps"><p><b>Situasi</b> '+situation+'</p><p><b>Tugas</b> '+task+'</p><p><b>Tindakan</b> '+action+'</p></div>'
+              disclosure='<details class="business-detail"><summary>Rincian hasil, kontribusi &amp; bukti</summary>'+result+detail+'<div class="key-results">'+secondary+'</div>'+evidence+'</details>'
+              # Keep the AICoPS anchor and team results visible; place its original evidence image and full context inside disclosure.
+              if id=='silindo':
+                  sub=re.search(r'(<div id="aicops-content-plan">)(<h4>.*?</h4>)(<p class="experience-role">.*?</p>)(.*?)(<p><b>Hasil:</b>.*?</p>)(<a href="assets/evidence-aicops.webp".*?</a><p class="impact-context">.*?</p>)(</div>)',tail,re.S)
+                  assert sub
+                  start,heading,period,context,teamresult,proof,end=sub.groups()
+                  newsub=start+heading+period+teamresult+'<details class="business-detail"><summary>Rincian kalender dan bukti AICoPS</summary>'+context+proof+'</details>'+end
+                  tail=tail[:sub.start()]+newsub+tail[sub.end():]
+              html=html[:m.start()]+m.group(1)+header+star+disclosure+tail+m.group(3)+html[m.end():]
+          html=html.replace('Kontribusi terukur, evaluasi kinerja, dan sistem manajemen kreatif.','Empat contoh pengelolaan tim, pemasaran dan operasional, dengan hasil serta sumber data.')
+          html=html.replace('Masalah, tindakan, hasil, dan bukti.','Hasil utama terlebih dahulu. Buka rincian untuk melihat konteks dan bukti.')
+          css="""<style>
+          .ui-rc3 .business-case .star-topic{font-size:13px;font-weight:700;color:#775126;margin:12px 0 5px}
+          .ui-rc3 .business-case .star-outcomes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+          .ui-rc3 .business-case .star-outcomes>div{min-width:0}
+          .ui-rc3 .business-case .star-outcomes>div>strong{font-size:clamp(19px,3vw,32px);line-height:1.2}
+          .ui-rc3 .star-evidence{font-size:12px;color:#4b5960;line-height:1.55;margin:8px 0 16px}
+          .ui-rc3 .star-steps{display:grid;gap:8px;margin:12px 0 18px}
+          .ui-rc3 .star-steps p{display:grid;grid-template-columns:82px minmax(0,1fr);gap:12px;margin:0;padding:10px 12px;background:#fffdf8;border:1px solid #e5dbce;border-radius:11px;line-height:1.5;font-size:14px}
+          .ui-rc3 .star-steps b{color:#263f43}
+          .ui-rc3 .business-case .business-detail{margin-top:12px}
+          .ui-rc3 #aicops-content-plan{margin-top:22px}
+          @media(max-width:480px){.ui-rc3 .star-steps p{grid-template-columns:1fr;gap:3px;font-size:13px}.ui-rc3 .business-case .star-outcomes>div{padding:10px!important}}
+          </style>"""
+          assert html.count('</head>')==1
+          html=html.replace('</head>',css+'</head>')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs=[]
+                  self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  for k,v in attrs:
+                      if k in ('href','src','poster','data-video','data-case'): self.refs.append((tag,k,v))
+                      if k=='id':self.ids.append(v)
+          a,b=Audit(),Audit()
+          a.feed(before);b.feed(html)
+          assert Counter(a.refs)==Counter(b.refs)
+          assert Counter(a.ids)==Counter(b.ids)
+          for marker in ['17 Agustus–17 November 2026','8 Juli–13 Agustus 2026','November 2024–November 2025','Mei 2014–Maret 2024','1,56%','0,52%','≥0,8%','39 entri tim; 23 Posted, 2 Editing, 1 Schedule, 13 tanpa status','Performa publikasi belum tersedia','Omzet tidak seluruhnya diatribusikan ke iklan','15 prioritas utama','5 kerangka']:
+              assert marker in before and marker in html,marker
+          assert html.count('class="star-steps"')==4
+          assert html.count('class="star-outcomes key-results"')==4
+          preserved={f:sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file() and f!=p}
+          assert len(preserved)==68
+          assert html.count('3.14-rc4-staging')==1
+          html=html.replace('3.14-rc4-staging','3.14-rc5-staging')
+          p.write_text(html,encoding='utf-8')
+          assert all(sha256(f.read_bytes()).hexdigest()==h for f,h in preserved.items())
+          print('RC5 STAR: 4 cases with 2 lead metrics each; original evidence, links, dates, CV and 68 other files preserved.')
+          PYTHON
+      - name: V3.14 RC6 - SEO, image loading and accessibility static quality gate
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          node --check _site/site.js
+          node --check _site/bento.js
+          node --check _site/rc3.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from html import escape
+          from urllib.parse import urlsplit, unquote
+          from hashlib import sha256
+          from collections import Counter
+          import json, re
+          root=Path('_site')
+          base='https://dwisetyoutomo.github.io/Portofolio-Staging/'
+          meta={
+          'index.html':('Dwi Setyo Utomo — Manajemen, Operasional Bisnis & Pemasaran Digital','Portofolio Dwi Setyo Utomo: lebih dari 10 tahun pengalaman lintas fungsi dalam koordinasi tim, operasional bisnis, e-commerce dan pemasaran digital.'),
+          'resume.html':('Resume Profesional | Dwi Setyo Utomo','Riwayat kerja, kompetensi manajemen, operasional bisnis, pemasaran digital dan e-commerce Dwi Setyo Utomo. Unduh satu CV profesional.'),
+          'work.html':('Karya Profesional | Dwi Setyo Utomo','Karya pilihan Dwi Setyo Utomo: produksi video, dokumentasi, strategi konten, riset KOL, sistem kerja dan proyek kreatif pribadi.'),
+          'case-studies.html':('Studi Kasus Bisnis & Operasional | Dwi Setyo Utomo','Studi kasus CGU, SILINDO, CV Nuansa dan JC Sticker: peran, tindakan, hasil, bukti dan keterbatasan pengukuran.'),
+          'contact.html':('Kontak Profesional | Dwi Setyo Utomo','Hubungi Dwi Setyo Utomo untuk peluang karier dan kolaborasi di bidang manajemen, operasional bisnis, e-commerce dan pemasaran digital.')
+          }
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[]; self.refs=[]; self.images=[]; self.meta={}; self.h1=0; self.main=0; self.lang=None; self.active=0; self.titles=0; self.canonical=[]; self.videos=[]; self.dialogs=[]; self.skip=0; self.menu=None; self.scripts=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  if tag=='html':self.lang=a.get('lang')
+                  if tag=='main' and a.get('id')=='main':self.main+=1
+                  if tag=='h1':self.h1+=1
+                  if tag=='title':self.titles+=1
+                  if tag=='a' and a.get('aria-current')=='page':self.active+=1
+                  if tag=='a' and a.get('href')=='#main':self.skip+=1
+                  if tag=='link' and a.get('rel')=='canonical':self.canonical.append(a.get('href'))
+                  if tag=='meta':self.meta.setdefault(a.get('name') or a.get('property'),[]).append(a.get('content'))
+                  if tag=='img':self.images.append(a)
+                  if tag=='video':self.videos.append(a)
+                  if tag=='dialog':self.dialogs.append(a)
+                  if tag=='button' and a.get('id')=='menu':self.menu=a
+                  if tag=='script' and a.get('src'):self.scripts.append(a)
+                  for k in ('href','src','poster'):
+                      if k in a and a[k]:self.refs.append((tag,k,a[k]))
+          def parse(html):
+              a=Audit();a.feed(html);return a
+          def once(html,pattern,replacement):
+              html,n=re.subn(pattern,replacement,html,count=1,flags=re.S)
+              assert n==1,pattern
+              return html
+          def tagattr(tag,key,val):
+              value=escape(str(val),quote=True)
+              pat=r'\s'+re.escape(key)+r'="[^"]*"'
+              if re.search(pat,tag):return re.sub(pat,lambda _: ' '+key+'="'+value+'"',tag,count=1)
+              end='/>' if tag.endswith('/>') else '>'
+              return tag[:-len(end)].rstrip()+' '+key+'="'+value+'"'+end
+          def set_meta(html,key,kind,value):
+              pat=r'<meta\b[^>]*\s'+kind+r'="'+re.escape(key)+r'"[^>]*>'
+              return once(html,pat,lambda m:tagattr(m.group(0),'content',value))
+          pages=sorted(root.glob('*.html'))
+          assert {p.name for p in pages}==set(meta)
+          unchanged={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          assert len(unchanged)==64
+          main_images={'index.html':'assets/profile-dwi-studio-rc4.webp','resume.html':'assets/profile-dwi-studio-rc4.webp','contact.html':'assets/profile-dwi-studio-rc4.webp','work.html':'assets/showreel-editorial-rc15.webp'}
+          for p in pages:
+              before=p.read_text(encoding='utf-8')
+              html=before
+              title,description=meta[p.name]
+              html=once(html,r'<title>.*?</title>',lambda _: '<title>'+escape(title)+'</title>')
+              for key,kind,val in [('description','name',description),('og:description','property',description),('twitter:description','name',description),('og:title','property',title),('twitter:title','name',title)]:
+                  html=set_meta(html,key,kind,val)
+              html=once(html,r'3\.14-rc[45]-staging','3.14-rc6-staging')
+              def img(m):
+                  tag=m.group(0)
+                  a=parse(tag).images[0]
+                  src=a.get('src','')
+                  tag=tagattr(tag,'decoding','async')
+                  if src==main_images.get(p.name):
+                      tag=tagattr(tag,'loading','eager')
+                      tag=tagattr(tag,'fetchpriority','high')
+                  elif not a.get('loading'):
+                      tag=tagattr(tag,'loading','lazy')
+                  if src.startswith('assets/tools/') and not(a.get('width') and a.get('height')):
+                      tag=tagattr(tag,'width','44')
+                      tag=tagattr(tag,'height','44')
+                  return tag
+              html=re.sub(r'<img\b[^>]*>',img,html)
+              if p.name=='index.html':
+                  person={'@context':'https://schema.org','@type':'Person','name':'Dwi Setyo Utomo','url':base,'image':base+'assets/profile-dwi-studio-rc4.webp','knowsAbout':['Manajemen tim','Operasional bisnis','E-commerce','Pemasaran digital','Produksi kreatif']}
+                  assert '</head>' in html and 'application/ld+json' not in html
+                  html=html.replace('</head>','<script type="application/ld+json">'+json.dumps(person,ensure_ascii=False)+'</script></head>')
+              # Preserve original reference targets, except descriptive metadata and image hints.
+              a,b=parse(before),parse(html)
+              assert Counter(a.refs)==Counter(b.refs),p
+              assert Counter(a.ids)==Counter(b.ids),p
+              assert len(b.ids)==len(set(b.ids)),p
+              assert b.lang=='id' and b.main==1 and b.h1==1 and b.titles==1 and b.active==1 and b.skip==1,p
+              assert b.meta['robots']==['noindex,nofollow'],p
+              canonical=base+('' if p.name=='index.html' else p.name)
+              assert b.canonical==[canonical] and b.meta['og:url']==[canonical],p
+              for field in ('description','og:title','og:description','og:image','twitter:card','twitter:title','twitter:description','twitter:image'):
+                  assert len(b.meta[field])==1 and b.meta[field][0],(p,field)
+              for field in ('og:image','twitter:image'):
+                  assert b.meta[field][0].startswith(base) and (root/b.meta[field][0][len(base):]).is_file(),(p,field)
+              assert all('alt' in i and i.get('width') and i.get('height') for i in b.images),p
+              assert sum(i.get('fetchpriority')=='high' for i in b.images)==int(p.name in main_images),p
+              assert all(i.get('preload')=='none' and not i.get('src') and 'autoplay' not in i for i in b.videos),p
+              assert b.menu and b.menu.get('aria-controls')=='navlinks' and b.menu.get('aria-expanded')=='false',p
+              assert all(d.get('aria-labelledby') in b.ids for d in b.dialogs),p
+              p.write_text(html,encoding='utf-8')
+          parsed={p.name:parse(p.read_text(encoding='utf-8')) for p in pages}
+          refs=0
+          downloads=[]
+          for name,a in parsed.items():
+              for tag,k,h in a.refs:
+                  u=urlsplit(h)
+                  if u.scheme or u.netloc:continue
+                  target=root/unquote(u.path) if u.path else root/name
+                  assert target.is_file(),(name,h)
+                  if u.fragment and target.name in parsed:assert unquote(u.fragment) in parsed[target.name].ids,(name,h)
+                  refs+=1
+                  if tag=='a' and k=='href' and h.startswith('downloads/'):downloads.append((name,h))
+          assert downloads==[('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in unchanged.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('RC6 static SEO/performance/accessibility: 5 pages; '+str(refs)+' local references; metadata, image dimensions, lazy/eager hints, keyboard landmarks, dialog names, one CV, unchanged 64 non-HTML files.')
+          PYTHON
+      - name: Promote validated V3.14 RC6 to production URL and metadata
+        if: inputs.release == 'v3.14'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          import json
+          root = Path('_site')
+          source = 'https://dwisetyoutomo.github.io/Portofolio-Staging/'
+          base = 'https://dwisetyoutomo.github.io/Portofolio/'
+          pages = sorted(root.glob('*.html'))
+          assert len(pages) == 5
+          preserved = {p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix != '.html'}
+          assert len(preserved) == 64
+          class Meta(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.robots=[]
+                  self.canonical=[]
+                  self.og=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and a.get('name')=='robots': self.robots.append(a.get('content'))
+                  if tag=='link' and a.get('rel')=='canonical': self.canonical.append(a.get('href'))
+                  if tag=='meta' and a.get('property')=='og:url': self.og.append(a.get('content'))
+          for p in pages:
+              html = p.read_text(encoding='utf-8')
+              assert html.count('3.14-rc6-staging') == 1
+              assert html.count('content="noindex,nofollow" name="robots"') == 1
+              html = html.replace('3.14-rc6-staging','3.14-final')
+              html = html.replace('content="noindex,nofollow" name="robots"','content="index,follow" name="robots"')
+              html = html.replace(source,base)
+              assert 'Portofolio-Staging' not in html and 'noindex' not in html
+              a=Meta()
+              a.feed(html)
+              canonical=base+('' if p.name=='index.html' else p.name)
+              assert a.robots==['index,follow'] and a.canonical==[canonical] and a.og==[canonical],p
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*')) == 69
+          assert (root/'.nojekyll').is_file()
+          print('V3.14 FINAL: approved RC6, production canonical and indexing metadata, 69 files, 64 non-HTML files unchanged.')
           PYTHON
       - name: Promote validated staging to production URL and metadata
         if: inputs.release == 'v3.13'

@@ -1,6 +1,15 @@
-name: Deploy Portfolio V3.12
+name: Deploy Portfolio - V3.13 FINAL or V3.12 rollback
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Release to publish
+        required: true
+        default: v3.13
+        type: choice
+        options:
+          - v3.13
+          - v3.12
 permissions:
   contents: read
 concurrency:
@@ -8,11 +17,321 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'dwisetyoutomo/Portofolio' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Verify approved V3.12 package
+      - name: Checkout exact approved RC1.6 source
+        if: inputs.release == 'v3.13'
+        uses: actions/checkout@v6
+        with:
+          repository: dwisetyoutomo/Portofolio-Staging
+          ref: 48d8750a4b666ec8f1da485e1ecfbeac00f0ca1d
+          path: approved-source
+          persist-credentials: false
+      - name: Prepare immutable approved packages
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          test "$(git -C approved-source rev-parse HEAD)" = "48d8750a4b666ec8f1da485e1ecfbeac00f0ca1d"
+          cp approved-source/Portfolio_V3.13_RC1_Core.zip .
+          cp approved-source/Portfolio_V3.13_RC1_URINDO.zip .
+          cp approved-source/Portfolio_V3.13_RC1.4_Universal_Patch.zip .
+          cp approved-source/Portfolio_V3.13_RC1.5_Editorial_Patch.zip .
+      - name: Verify RC1 archives and assemble staging site
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          echo '422a331e4f2f5a338040ef87bb54fa4764159afefbde19d68006fbd5a3fafafd  Portfolio_V3.13_RC1_Core.zip' | sha256sum --check --strict
+          echo '5b360a56d5fc6ac10ffcfb370f3f2fbf579e6ca2fc6dd5fe8388c937b97867a6  Portfolio_V3.13_RC1_URINDO.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          root = Path('_site')
+          root.mkdir(exist_ok=False)
+          seen = set()
+          for package in ['Portfolio_V3.13_RC1_Core.zip','Portfolio_V3.13_RC1_URINDO.zip']:
+              with ZipFile(package) as z:
+                  assert z.testzip() is None
+                  for member in z.infolist():
+                      if member.is_dir():
+                          continue
+                      path = PurePosixPath(member.filename)
+                      assert not path.is_absolute() and '..' not in path.parts and member.filename not in seen
+                      seen.add(member.filename)
+                      z.extract(member,root)
+          assert len(seen) == 64
+          assert sum(p.is_file() for p in root.rglob('*')) == 64
+          for name in ['index.html','work.html','resume.html','case-studies.html','contact.html']:
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"', 'content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+          PYTHON
+      - name: Apply staging-only Beranda RC1.1 layout refinement
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          cat >> _site/technical.css <<'CSS'
+          /* RC1.1 Beranda — mobile CTA and tool card alignment only */
+          .home-page .intro-actions {
+            display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+            width:100%;max-width:600px;align-items:stretch;
+          }
+          .home-page .intro-actions .btn {
+            width:100%;min-width:0;min-height:46px;padding:10px 8px;
+            text-align:center;justify-content:center;align-items:center;line-height:1.3;
+          }
+          .home-page #tools .skills-v34 {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+          .home-page #tools .skills-v34 article {
+            display:grid;grid-template-columns:44px minmax(0,1fr);align-items:start;
+            gap:12px;padding:14px;min-width:0;
+          }
+          .home-page #tools .skills-v34 article > img {
+            display:block;width:44px;height:44px;max-width:none;object-fit:contain;
+            padding:7px;box-sizing:border-box;border-radius:7px;background:#252525;margin:0;
+          }
+          .home-page #tools .skills-v34 article > div {min-width:0;padding-top:2px}
+          .home-page #tools .skills-v34 h3 {margin:0 0 4px;line-height:1.3}
+          .home-page #tools .skills-v34 p {margin:0;line-height:1.55;overflow-wrap:anywhere}
+          @media(max-width:900px){
+            .home-page #tools .skills-v34 {grid-template-columns:repeat(2,minmax(0,1fr))}
+          }
+          @media(max-width:760px){
+            .home-page .intro-actions {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1}
+            .home-page .intro-actions .primary {grid-column:1/-1}
+            .home-page .intro-actions .btn {min-height:44px;padding:10px 8px;font-size:13px}
+          }
+          @media(max-width:560px){
+            .home-page #tools .skills-v34 {grid-template-columns:minmax(0,1fr);gap:10px}
+          }
+          CSS
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('_site/index.html')
+          html = p.read_text(encoding='utf-8')
+          assert 'technical.css?v=3135' in html
+          html = html.replace('technical.css?v=3135','technical.css?v=31351')
+          html = html.replace('content="3.13-rc1-review" name="portfolio-version"','content="3.13-rc1.1-staging" name="portfolio-version"')
+          p.write_text(html,encoding='utf-8')
+          PYTHON
+      - name: Apply RC1.2 resume navigation refinement
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('_site/index.html')
+          html = p.read_text(encoding='utf-8')
+          before = '<a class="btn primary" download="" href="downloads/Dwi_Setyo_Utomo_Resume.pdf">Unduh Resume ↓</a>'
+          after = '<a class="btn primary" href="resume.html">Lihat Resume ↗</a>'
+          assert html.count(before) == 1
+          html = html.replace(before, after)
+          html = html.replace('3.13-rc1.1-staging','3.13-rc1.2-staging')
+          p.write_text(html,encoding='utf-8')
+          p = Path('_site/resume.html')
+          html = p.read_text(encoding='utf-8')
+          assert html.count('Unduh resume PDF ↓') == 1
+          html = html.replace('Unduh resume PDF ↓','Unduh CV ↓')
+          html = html.replace('3.13-rc1-review','3.13-rc1.2-staging')
+          p.write_text(html,encoding='utf-8')
+          assert Path('_site/downloads/Dwi_Setyo_Utomo_Resume.pdf').is_file()
+          PYTHON
+      - name: Apply RC1.4 unified editorial resume and remove specialist CVs from published staging
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          echo '7198bc31f516d13cb1e89ea8b837ce170c328093a7c0035b7534de1efb194b90  Portfolio_V3.13_RC1.4_Universal_Patch.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from html.parser import HTMLParser
+          root = Path('_site')
+          expected = {'resume.html','contact.html','downloads/Dwi_Setyo_Utomo_Resume.pdf'}
+          with ZipFile('Portfolio_V3.13_RC1.4_Universal_Patch.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              for name in expected:
+                  p = root / name
+                  assert p.is_file()
+                  p.write_bytes(z.read(name))
+          for name in ['resume.html','contact.html']:
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"','content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              html = html.replace('3.13-rc1.4-review','3.13-rc1.4-staging')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+          assert 'resume-rc14' in (root/'resume.html').read_text(encoding='utf-8')
+          for name in ['Content_Creative_Leadership','Digital_Marketing_Ecommerce','AI_Content_Multimedia']:
+              (root/'downloads'/('Dwi_Setyo_Utomo_CV_'+name+'.pdf')).unlink()
+          class DownloadCheck(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get('href','')
+                  if tag == 'a' and href.startswith('downloads/'):
+                      self.links.append(href)
+          links = []
+          for p in root.glob('*.html'):
+              parser = DownloadCheck()
+              parser.feed(p.read_text(encoding='utf-8'))
+              links.extend((p.name, href) for href in parser.links)
+          assert links == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sum(p.is_file() for p in root.rglob('*')) == 61
+          PYTHON
+      - name: Apply RC1.5 unified editorial UI to all five pages
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          echo '7b0fd66a35206039eae708a5f738fc10839aad21859cd3fbe4ebd6e633425956  Portfolio_V3.13_RC1.5_Editorial_Patch.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from html.parser import HTMLParser
+          from hashlib import sha256
+          root = Path('_site')
+          pages = {'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          expected = pages | {'editorial.css','assets/showreel-editorial-rc15.webp'}
+          cv = root / 'downloads/Dwi_Setyo_Utomo_Resume.pdf'
+          cv_hash = sha256(cv.read_bytes()).hexdigest()
+          with ZipFile('Portfolio_V3.13_RC1.5_Editorial_Patch.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              for name in expected:
+                  p = root / name
+                  p.write_bytes(z.read(name))
+          class DownloadCheck(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get('href','')
+                  if tag == 'a' and href.startswith('downloads/'):
+                      self.links.append(href)
+          links = []
+          for name in sorted(pages):
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"', 'content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              html = html.replace('3.13-rc1.5-review','3.13-rc1.5-staging')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              assert 'editorial.css?v=3135' in html and 'ui-rc15' in html
+              p.write_text(html,encoding='utf-8')
+              parser = DownloadCheck()
+              parser.feed(html)
+              links.extend((name, href) for href in parser.links)
+          assert links == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sha256(cv.read_bytes()).hexdigest() == cv_hash
+          assert sum(p.is_file() for p in root.rglob('*')) == 63
+          PYTHON
+      - name: RC1.6 final navigation cleanup and acceptance checks
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit, unquote
+          from hashlib import sha256
+          import re
+          root = Path('_site')
+          cv = root / 'downloads/Dwi_Setyo_Utomo_Resume.pdf'
+          cv_hash = sha256(cv.read_bytes()).hexdigest()
+          p = root / 'contact.html'
+          html, n = re.subn(r'<section aria-labelledby="cv-title" class="contact-scope cv-contact" id="unduh-cv">.*?</section>', '', p.read_text(encoding='utf-8'), flags=re.S)
+          assert n == 1
+          p.write_text(html,encoding='utf-8')
+          p = root / 'index.html'
+          html = p.read_text(encoding='utf-8')
+          for href in ['resume.html#experience','resume.html#competencies','resume.html#tools']:
+              html,n = re.subn(r'<a class="inline-link" href="'+re.escape(href)+r'">[^<]*</a>','',html)
+              assert n == 1, href
+          p.write_text(html,encoding='utf-8')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = []
+                  self.links = []
+                  self.assets = []
+                  self.nav = False
+                  self.extra_resume = 0
+                  self.active = 0
+              def handle_starttag(self,tag,attrs):
+                  a = dict(attrs)
+                  if a.get('id'): self.ids.append(a['id'])
+                  if tag == 'nav': self.nav = True
+                  if tag == 'a' and a.get('href'):
+                      self.links.append(a['href'])
+                      if self.nav and a.get('aria-current') == 'page': self.active += 1
+                      if not self.nav and a['href'] == 'resume.html': self.extra_resume += 1
+                  for key in ('src','poster'):
+                      if a.get(key): self.assets.append(a[key])
+                  if tag == 'link' and a.get('rel') == 'stylesheet': self.assets.append(a['href'])
+              def handle_endtag(self,tag):
+                  if tag == 'nav': self.nav = False
+          pages = {}
+          for p in sorted(root.glob('*.html')):
+              html = p.read_text(encoding='utf-8').replace('3.13-rc1.5-staging','3.13-rc1.6-staging')
+              assert '3.13-rc1.6-staging' in html
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+              a = Audit()
+              a.feed(html)
+              assert len(a.ids) == len(set(a.ids)), p
+              assert a.active == 1, p
+              assert a.extra_resume == (1 if p.name == 'index.html' else 0), p
+              pages[p.name] = a
+          assert len(pages) == 5
+          downloads = []
+          for name,a in pages.items():
+              for h in a.links + a.assets:
+                  u = urlsplit(h)
+                  if u.scheme or u.netloc: continue
+                  target = root / unquote(u.path) if u.path else root / name
+                  assert target.is_file(), (name,h)
+                  if u.fragment and target.name in pages:
+                      assert unquote(u.fragment) in pages[target.name].ids, (name,h)
+              downloads.extend((name,h) for h in a.links if h.startswith('downloads/'))
+          assert downloads == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sha256(cv.read_bytes()).hexdigest() == cv_hash
+          assert sum(p.is_file() for p in root.rglob('*')) == 63
+          print('RC1.6 static acceptance checks passed: 5 pages, 63 files, one CV.')
+          PYTHON
+      - name: Promote validated staging to production URL and metadata
+        if: inputs.release == 'v3.13'
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          root = Path('_site')
+          cv = root / 'downloads/Dwi_Setyo_Utomo_Resume.pdf'
+          cv_hash = sha256(cv.read_bytes()).hexdigest()
+          pages = list(root.glob('*.html'))
+          assert len(pages) == 5
+          for p in pages:
+              html = p.read_text(encoding='utf-8')
+              assert '3.13-rc1.6-staging' in html
+              assert 'content="noindex,nofollow" name="robots"' in html
+              html = html.replace('3.13-rc1.6-staging','3.13-final')
+              html = html.replace('content="noindex,nofollow" name="robots"','content="index,follow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio-Staging/','https://dwisetyoutomo.github.io/Portofolio/')
+              assert 'Portofolio-Staging' not in html
+              assert 'noindex' not in html
+              p.write_text(html,encoding='utf-8')
+          assert sha256(cv.read_bytes()).hexdigest() == cv_hash
+          assert sum(p.is_file() for p in root.rglob('*')) == 63
+          assert (root / '.nojekyll').is_file()
+          print('V3.13 FINAL: approved RC1.6 with production metadata; 63 files.')
+          PYTHON
+      - name: Restore verified V3.12 backup
+        if: inputs.release == 'v3.12'
         run: |
           set -euo pipefail
           echo 'ec3b328de4395044bf793a2405a126f491c750a69e0a0b089c128965d7aef94d  Portfolio_V3.12_HR_Review.zip' | sha256sum --check --strict
@@ -38,6 +357,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy approved portfolio
+      - name: Deploy approved portfolio release
         id: deployment
         uses: actions/deploy-pages@v4

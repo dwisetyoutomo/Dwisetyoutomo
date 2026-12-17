@@ -1,0 +1,2098 @@
+# Owner approved phases 1-17; pinned staging source 329b9dd5488a01207852d578c50594a4fe807cb6
+# Rollback: deploy-portfolio.yml, release=v3.14; backup branch backup/v3.14-final-20261217.
+name: Release Portfolio V3.15 FINAL
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/release-v315.yml'
+permissions:
+  contents: read
+concurrency:
+  group: portfolio-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'dwisetyoutomo/Portofolio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact approved staging source
+        uses: actions/checkout@v6
+        with:
+          repository: dwisetyoutomo/Portofolio-Staging
+          ref: 329b9dd5488a01207852d578c50594a4fe807cb6
+          persist-credentials: false
+      - name: Verify pinned source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "329b9dd5488a01207852d578c50594a4fe807cb6"
+      - name: Verify RC1 archives and assemble staging site
+        run: |
+          set -euo pipefail
+          echo '422a331e4f2f5a338040ef87bb54fa4764159afefbde19d68006fbd5a3fafafd  Portfolio_V3.13_RC1_Core.zip' | sha256sum --check --strict
+          echo '5b360a56d5fc6ac10ffcfb370f3f2fbf579e6ca2fc6dd5fe8388c937b97867a6  Portfolio_V3.13_RC1_URINDO.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          root = Path('_site')
+          root.mkdir(exist_ok=False)
+          seen = set()
+          for package in ['Portfolio_V3.13_RC1_Core.zip','Portfolio_V3.13_RC1_URINDO.zip']:
+              with ZipFile(package) as z:
+                  assert z.testzip() is None
+                  for member in z.infolist():
+                      if member.is_dir():
+                          continue
+                      path = PurePosixPath(member.filename)
+                      assert not path.is_absolute() and '..' not in path.parts and member.filename not in seen
+                      seen.add(member.filename)
+                      z.extract(member,root)
+          assert len(seen) == 64
+          assert sum(p.is_file() for p in root.rglob('*')) == 64
+          for name in ['index.html','work.html','resume.html','case-studies.html','contact.html']:
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"', 'content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+          PYTHON
+      - name: Apply staging-only Beranda RC1.1 layout refinement
+        run: |
+          set -euo pipefail
+          cat >> _site/technical.css <<'CSS'
+          /* RC1.1 Beranda — mobile CTA and tool card alignment only */
+          .home-page .intro-actions {
+            display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+            width:100%;max-width:600px;align-items:stretch;
+          }
+          .home-page .intro-actions .btn {
+            width:100%;min-width:0;min-height:46px;padding:10px 8px;
+            text-align:center;justify-content:center;align-items:center;line-height:1.3;
+          }
+          .home-page #tools .skills-v34 {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+          .home-page #tools .skills-v34 article {
+            display:grid;grid-template-columns:44px minmax(0,1fr);align-items:start;
+            gap:12px;padding:14px;min-width:0;
+          }
+          .home-page #tools .skills-v34 article > img {
+            display:block;width:44px;height:44px;max-width:none;object-fit:contain;
+            padding:7px;box-sizing:border-box;border-radius:7px;background:#252525;margin:0;
+          }
+          .home-page #tools .skills-v34 article > div {min-width:0;padding-top:2px}
+          .home-page #tools .skills-v34 h3 {margin:0 0 4px;line-height:1.3}
+          .home-page #tools .skills-v34 p {margin:0;line-height:1.55;overflow-wrap:anywhere}
+          @media(max-width:900px){
+            .home-page #tools .skills-v34 {grid-template-columns:repeat(2,minmax(0,1fr))}
+          }
+          @media(max-width:760px){
+            .home-page .intro-actions {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1}
+            .home-page .intro-actions .primary {grid-column:1/-1}
+            .home-page .intro-actions .btn {min-height:44px;padding:10px 8px;font-size:13px}
+          }
+          @media(max-width:560px){
+            .home-page #tools .skills-v34 {grid-template-columns:minmax(0,1fr);gap:10px}
+          }
+          CSS
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('_site/index.html')
+          html = p.read_text(encoding='utf-8')
+          assert 'technical.css?v=3135' in html
+          html = html.replace('technical.css?v=3135','technical.css?v=31351')
+          html = html.replace('content="3.13-rc1-review" name="portfolio-version"','content="3.13-rc1.1-staging" name="portfolio-version"')
+          p.write_text(html,encoding='utf-8')
+          PYTHON
+      - name: Apply RC1.2 resume navigation refinement
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('_site/index.html')
+          html = p.read_text(encoding='utf-8')
+          before = '<a class="btn primary" download="" href="downloads/Dwi_Setyo_Utomo_Resume.pdf">Unduh Resume ↓</a>'
+          after = '<a class="btn primary" href="resume.html">Lihat Resume ↗</a>'
+          assert html.count(before) == 1
+          html = html.replace(before, after)
+          html = html.replace('3.13-rc1.1-staging','3.13-rc1.2-staging')
+          p.write_text(html,encoding='utf-8')
+          p = Path('_site/resume.html')
+          html = p.read_text(encoding='utf-8')
+          assert html.count('Unduh resume PDF ↓') == 1
+          html = html.replace('Unduh resume PDF ↓','Unduh CV ↓')
+          html = html.replace('3.13-rc1-review','3.13-rc1.2-staging')
+          p.write_text(html,encoding='utf-8')
+          assert Path('_site/downloads/Dwi_Setyo_Utomo_Resume.pdf').is_file()
+          PYTHON
+      - name: Apply RC1.4 unified editorial resume and remove specialist CVs from published staging
+        run: |
+          set -euo pipefail
+          echo '7198bc31f516d13cb1e89ea8b837ce170c328093a7c0035b7534de1efb194b90  Portfolio_V3.13_RC1.4_Universal_Patch.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from html.parser import HTMLParser
+          root = Path('_site')
+          expected = {'resume.html','contact.html','downloads/Dwi_Setyo_Utomo_Resume.pdf'}
+          with ZipFile('Portfolio_V3.13_RC1.4_Universal_Patch.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              for name in expected:
+                  p = root / name
+                  assert p.is_file()
+                  p.write_bytes(z.read(name))
+          for name in ['resume.html','contact.html']:
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"','content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              html = html.replace('3.13-rc1.4-review','3.13-rc1.4-staging')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+          assert 'resume-rc14' in (root/'resume.html').read_text(encoding='utf-8')
+          for name in ['Content_Creative_Leadership','Digital_Marketing_Ecommerce','AI_Content_Multimedia']:
+              (root/'downloads'/('Dwi_Setyo_Utomo_CV_'+name+'.pdf')).unlink()
+          class DownloadCheck(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get('href','')
+                  if tag == 'a' and href.startswith('downloads/'):
+                      self.links.append(href)
+          links = []
+          for p in root.glob('*.html'):
+              parser = DownloadCheck()
+              parser.feed(p.read_text(encoding='utf-8'))
+              links.extend((p.name, href) for href in parser.links)
+          assert links == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sum(p.is_file() for p in root.rglob('*')) == 61
+          PYTHON
+      - name: Apply RC1.5 unified editorial UI to all five pages
+        run: |
+          set -euo pipefail
+          echo '7b0fd66a35206039eae708a5f738fc10839aad21859cd3fbe4ebd6e633425956  Portfolio_V3.13_RC1.5_Editorial_Patch.zip' | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from html.parser import HTMLParser
+          from hashlib import sha256
+          root = Path('_site')
+          pages = {'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          expected = pages | {'editorial.css','assets/showreel-editorial-rc15.webp'}
+          cv = root / 'downloads/Dwi_Setyo_Utomo_Resume.pdf'
+          cv_hash = sha256(cv.read_bytes()).hexdigest()
+          with ZipFile('Portfolio_V3.13_RC1.5_Editorial_Patch.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              for name in expected:
+                  p = root / name
+                  p.write_bytes(z.read(name))
+          class DownloadCheck(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get('href','')
+                  if tag == 'a' and href.startswith('downloads/'):
+                      self.links.append(href)
+          links = []
+          for name in sorted(pages):
+              p = root / name
+              html = p.read_text(encoding='utf-8')
+              html = html.replace('content="index,follow" name="robots"', 'content="noindex,nofollow" name="robots"')
+              html = html.replace('https://dwisetyoutomo.github.io/Portofolio/','https://dwisetyoutomo.github.io/Portofolio-Staging/')
+              html = html.replace('3.13-rc1.5-review','3.13-rc1.5-staging')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              assert 'editorial.css?v=3135' in html and 'ui-rc15' in html
+              p.write_text(html,encoding='utf-8')
+              parser = DownloadCheck()
+              parser.feed(html)
+              links.extend((name, href) for href in parser.links)
+          assert links == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sha256(cv.read_bytes()).hexdigest() == cv_hash
+          assert sum(p.is_file() for p in root.rglob('*')) == 63
+          PYTHON
+      - name: RC1.6 final navigation cleanup and acceptance checks
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit, unquote
+          from hashlib import sha256
+          import re
+          root = Path('_site')
+          cv = root / 'downloads/Dwi_Setyo_Utomo_Resume.pdf'
+          cv_hash = sha256(cv.read_bytes()).hexdigest()
+          p = root / 'contact.html'
+          html, n = re.subn(r'<section aria-labelledby="cv-title" class="contact-scope cv-contact" id="unduh-cv">.*?</section>', '', p.read_text(encoding='utf-8'), flags=re.S)
+          assert n == 1
+          p.write_text(html,encoding='utf-8')
+          p = root / 'index.html'
+          html = p.read_text(encoding='utf-8')
+          for href in ['resume.html#experience','resume.html#competencies','resume.html#tools']:
+              html,n = re.subn(r'<a class="inline-link" href="'+re.escape(href)+r'">[^<]*</a>','',html)
+              assert n == 1, href
+          p.write_text(html,encoding='utf-8')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = []
+                  self.links = []
+                  self.assets = []
+                  self.nav = False
+                  self.extra_resume = 0
+                  self.active = 0
+              def handle_starttag(self,tag,attrs):
+                  a = dict(attrs)
+                  if a.get('id'): self.ids.append(a['id'])
+                  if tag == 'nav': self.nav = True
+                  if tag == 'a' and a.get('href'):
+                      self.links.append(a['href'])
+                      if self.nav and a.get('aria-current') == 'page': self.active += 1
+                      if not self.nav and a['href'] == 'resume.html': self.extra_resume += 1
+                  for key in ('src','poster'):
+                      if a.get(key): self.assets.append(a[key])
+                  if tag == 'link' and a.get('rel') == 'stylesheet': self.assets.append(a['href'])
+              def handle_endtag(self,tag):
+                  if tag == 'nav': self.nav = False
+          pages = {}
+          for p in sorted(root.glob('*.html')):
+              html = p.read_text(encoding='utf-8').replace('3.13-rc1.5-staging','3.13-rc1.6-staging')
+              assert '3.13-rc1.6-staging' in html
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+              a = Audit()
+              a.feed(html)
+              assert len(a.ids) == len(set(a.ids)), p
+              assert a.active == 1, p
+              assert a.extra_resume == (1 if p.name == 'index.html' else 0), p
+              pages[p.name] = a
+          assert len(pages) == 5
+          downloads = []
+          for name,a in pages.items():
+              for h in a.links + a.assets:
+                  u = urlsplit(h)
+                  if u.scheme or u.netloc: continue
+                  target = root / unquote(u.path) if u.path else root / name
+                  assert target.is_file(), (name,h)
+                  if u.fragment and target.name in pages:
+                      assert unquote(u.fragment) in pages[target.name].ids, (name,h)
+              downloads.extend((name,h) for h in a.links if h.startswith('downloads/'))
+          assert downloads == [('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert sha256(cv.read_bytes()).hexdigest() == cv_hash
+          assert sum(p.is_file() for p in root.rglob('*')) == 63
+          print('RC1.6 static acceptance checks passed: 5 pages, 63 files, one CV.')
+          PYTHON
+      - name: V3.14 RC1 - HR positioning and homepage first impression
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from hashlib import sha256
+          root = Path('_site')
+          p = root / 'index.html'
+          before = p.read_text(encoding='utf-8')
+          html = before
+          changes = [["<title>Dwi Setyo Utomo — Strategi Konten, Pemasaran Digital &amp; Kepemimpinan Kreatif</title>","<title>Dwi Setyo Utomo — Manajemen, Operasional Bisnis &amp; Pemasaran Digital</title>",1],["Dwi Setyo Utomo: pengalaman 10+ tahun lintas fungsi, koordinasi tim, strategi konten, pemasaran digital, e-commerce dan produksi kreatif berbantuan AI.","Dwi Setyo Utomo: pengalaman 10+ tahun lintas fungsi dalam bisnis, e-commerce, koordinasi tim dan pemasaran digital, didukung teknologi dan produksi kreatif.",3],["<p class=\"roleline\">Strategi Konten · Pemasaran Digital · Kepemimpinan Kreatif</p>","<p class=\"roleline\">Manajemen · Operasional Bisnis · Pemasaran Digital</p>",1],["<p class=\"lede\">Profesional dengan lebih dari 10 tahun pengalaman lintas fungsi dalam bisnis, e-commerce, pengelolaan tim dan pemasaran. Menggabungkan strategi konten dan produksi kreatif berbantuan AI. Terbuka untuk peran manajerial, strategis dan kreatif.</p>","<p class=\"lede\">Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan hingga manajemen tim, e-commerce dan pemasaran digital. Saya mengembangkan kanal penjualan, menata alur produksi, dan memanfaatkan teknologi untuk mendukung pekerjaan tim.</p>",1],["<small>Bisnis, e-commerce dan kreatif</small>","<small>Bisnis, operasional dan pemasaran</small>",1],["<p>Strategi, kepemimpinan dan hasil kerja</p>","<p>Pengelolaan tim, proses kerja dan pemasaran</p>",1],["<article><div><h3>Strategi konten</h3><p>Pilar konten, kalender, riset audiens dan evaluasi performa.</p></div></article><article><div><h3>Kepemimpinan kreatif</h3><p>Briefing, koordinasi produksi, pelatihan AI dan pengembangan alur kerja.</p></div></article><article><div><h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan marketplace, Meta Ads, Shopee Ads dan riset KOL.</p></div></article><article><div><h3>Produksi kreatif &amp; AI</h3><p>Video komersial, dokumentasi acara, editing dan motion graphics.</p></div></article>","<article><div><h3>Manajemen &amp; kepemimpinan</h3><p>Koordinasi tim, briefing, pembagian tugas, pelatihan dan evaluasi.</p></div></article><article><div><h3>Operasional bisnis</h3><p>Pengelolaan alur order, desain dan produksi serta pengembangan alat kerja.</p></div></article><article><div><h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan marketplace, iklan digital, strategi konten dan riset KOL.</p></div></article><article><div><h3>Produksi kreatif &amp; AI</h3><p>Video komersial, dokumentasi, penyuntingan dan motion graphics.</p></div></article>",1],["<p>Rekam jejak sebelum fokus pada manajemen konten.</p>","<p>Pengalaman mengelola proses produksi dan kanal penjualan.</p>",1]]
+          for old, new, count in changes:
+              assert html.count(old) == count, old
+              html = html.replace(old,new)
+          html = html.replace('3.13-rc1.6-staging','3.14-rc1-staging')
+          class Structure(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs = []
+              def handle_starttag(self,tag,attrs):
+                  self.refs.append((tag,tuple(attrs)))
+              def handle_endtag(self,tag):
+                  self.refs.append(('/'+tag,()))
+          a,b = Structure(),Structure()
+          a.feed(before)
+          b.feed(html)
+          # Permit only changed descriptive metadata; all link and asset targets remain identical.
+          def normalized(items):
+              return [(t,tuple((k,v) for k,v in attrs if not(t=='meta' and k=='content'))) for t,attrs in items]
+          assert normalized(a.refs) == normalized(b.refs)
+          for marker in ['10+ tahun','6–10 orang','6×','60 output','52 slot rencana · 26 unggahan tercatat','39 entri tim · 23 tercatat tayang','35 SKU diaudit','58','15 prioritas; bukan kerja sama']:
+              assert before.count(marker) == html.count(marker), marker
+          assert 'content="noindex,nofollow" name="robots"' in html
+          assert html.count('href="resume.html"') == before.count('href="resume.html"')
+          assert '3.14-rc1-staging' in html
+          other = {f:sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file() and f!=p}
+          p.write_text(html,encoding='utf-8')
+          assert len(other)==62
+          assert all(sha256(f.read_bytes()).hexdigest()==h for f,h in other.items())
+          print('V3.14 RC1 HR positioning: only index.html changed; navigation, assets, metrics and 62 other files preserved.')
+          PYTHON
+      - name: V3.14 RC2 - responsive hybrid Bento and interactive navigation
+        run: |
+          set -euo pipefail
+          cp ui-v314/bento.css _site/bento.css
+          cp ui-v314/bento.js _site/bento.js
+          node --check _site/bento.js
+          node --check _site/site.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          import re
+          root = Path('_site')
+          pages = list(root.glob('*.html'))
+          assert len(pages) == 5
+          unchanged = {p: sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix != '.html' and p.name not in ('bento.css','bento.js')}
+          assert len(unchanged) == 58
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs = []
+                  self.text = []
+              def handle_starttag(self, tag, attrs):
+                  self.refs.append((tag, tuple(attrs)))
+              def handle_endtag(self, tag):
+                  self.refs.append(('/'+tag, ()))
+              def handle_data(self, data):
+                  self.text.append(data)
+          def refs(a):
+              return [(tag, tuple((k,v) for k,v in attrs if not (tag == 'meta' and k == 'content') and not (tag == 'body' and k == 'class'))) for tag,attrs in a.refs if not (tag in ('link','script') and any(v in ('bento.css?v=3142','bento.js?v=3142') for k,v in attrs))]
+          for p in pages:
+              before = p.read_text(encoding='utf-8')
+              html = before.replace('3.13-rc1.6-staging','3.14-rc2-staging').replace('3.14-rc1-staging','3.14-rc2-staging')
+              html,n = re.subn(r'(<body class="[^"]*ui-rc15)(">)',r'\1 ui-rc2\2',html)
+              assert n == 1, p
+              assert html.count('</head>') == 1 and html.count('</body>') == 1
+              html = html.replace('</head>','<link href="bento.css?v=3142" rel="stylesheet"/></head>')
+              html = html.replace('</body>','<script defer src="bento.js?v=3142"></script></body>')
+              assert '3.14-rc2-staging' in html and 'noindex,nofollow' in html
+              a,b = Audit(),Audit()
+              a.feed(before)
+              b.feed(html)
+              assert a.text == b.text, p
+              # Compare existing links and assets; only new CSS/JS references are allowed.
+              def targets(x):
+                  return [(tag,k,v) for tag,attrs in x.refs for k,v in attrs if k in ('href','src','poster','data-video','data-case') and v not in ('bento.css?v=3142','bento.js?v=3142')]
+              assert targets(a) == targets(b), p
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in unchanged.items())
+          assert sum(p.is_file() for p in root.rglob('*')) == 65
+          print('RC2: 5 responsive pages; original text, media links, CV and assets preserved; 65 files.')
+          PYTHON
+      - name: V3.14 RC3 - botanical editorial scenes and visual hierarchy
+        run: |
+          set -euo pipefail
+          cp ui-v314/rc3.css _site/rc3.css
+          cp ui-v314/rc3.js _site/rc3.js
+          cp ui-v314/rc3-botanical.svg _site/assets/rc3-botanical.svg
+          node --check _site/rc3.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          from collections import Counter
+          import re
+          root = Path('_site')
+          pages = list(root.glob('*.html'))
+          assert len(pages) == 5
+          new_files = {'rc3.css','rc3.js','rc3-botanical.svg'}
+          untouched = {p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html' and p.name not in new_files}
+          assert len(untouched)==60
+          class Refs(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.targets=[]
+                  self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  self.targets.extend((tag,k,v) for k,v in attrs if k in ('href','src','poster','data-video','data-case') and v not in ('rc3.css?v=3143','rc3.js?v=3143'))
+          scenes={'index.html':'<section class="intro">','resume.html':'class="rr-hero"','work.html':'class="gallery-hero"','case-studies.html':'<section class="page-heading">','contact.html':'class="contact-hero"'}
+          def replace_once(text,old,new):
+              assert text.count(old)==1,old
+              return text.replace(old,new,1)
+          for p in pages:
+              before=p.read_text(encoding='utf-8')
+              html=replace_once(before,'3.14-rc2-staging','3.14-rc3-staging')
+              html=replace_once(html,'ui-rc15 ui-rc2"','ui-rc15 ui-rc2 ui-rc3"')
+              target=scenes[p.name]
+              new=target.replace('">',' rc3-scene">') if target.endswith('>') else target[:-1]+' rc3-scene"'
+              html=replace_once(html,target,new)
+              if p.name=='index.html':
+                  pattern=r'<section class="section" id="work-summary">.*?</section>'
+                  found=re.findall(pattern,html,flags=re.S)
+                  assert len(found)==1
+                  summary=found[0]
+                  metric='<div><strong>2 minggu</strong><span>Frekuensi photoshoot</span><small>Sebelumnya 3 bulan sekali</small></div>'
+                  assert summary.count(metric)==1
+                  summary=summary.replace(metric,'')
+                  banner='<div class="rc3-impact" aria-label="Perbandingan frekuensi photoshoot CGU"><div><small>Frekuensi photoshoot · Sebelum</small><strong>3 bulan</strong></div><span class="arrow" aria-hidden="true">→</span><div><small>Sesudah</small><strong class="after">2 minggu</strong></div></div>'
+                  summary=replace_once(summary,'<div class="key-results">',banner+'<div class="key-results">')
+                  html=html.replace(found[0],'')
+                  html=replace_once(html,'<section class="section" id="business-impact">',summary+'<section class="section" id="business-impact">')
+                  for heading,symbol in [('Manajemen &amp; kepemimpinan','01'),('Operasional bisnis','02'),('Pemasaran &amp; e-commerce','03'),('Produksi kreatif &amp; AI','04')]:
+                      old='<article><div><h3>'+heading+'</h3>'
+                      new='<article><div class="rc3-skill-mark" aria-hidden="true">'+symbol+'</div><div><h3>'+heading+'</h3>'
+                      html=replace_once(html,old,new)
+              if p.name=='contact.html':
+                  for label,symbol in [('Email','✉'),('WhatsApp','↗'),('Profil profesional','in')]:
+                      old='<article><div class="overline">'+label+'</div>'
+                      new='<article><span class="rc3-contact-mark" aria-hidden="true">'+symbol+'</span><div class="overline">'+label+'</div>'
+                      html=replace_once(html,old,new)
+              html=replace_once(html,'</head>','<link rel="stylesheet" href="rc3.css?v=3143"/></head>')
+              html=replace_once(html,'</body>','<script defer src="rc3.js?v=3143"></script></body>')
+              a,b=Refs(),Refs()
+              a.feed(before);b.feed(html)
+              assert Counter(a.targets)==Counter(b.targets),p
+              assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids)),p
+              assert 'noindex,nofollow' in html
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in untouched.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==68
+          print('RC3: five scene heroes, warm botanical artwork, impact comparison, contact layout, motion and filtering; original links, media, CV and IDs preserved.')
+          PYTHON
+      - name: V3.14 RC4 - studio portrait with preserved original foreground
+        run: |
+          set -euo pipefail
+          echo '7347e08fb5b22c67f849ec18b2ff80d80628528fa8be83148854ee41a452fd11  RC4_Profile_Studio.webp' | sha256sum --check --strict
+          cp RC4_Profile_Studio.webp _site/assets/profile-dwi-studio-rc4.webp
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          root = Path('_site')
+          original = root / 'assets/profile-dwi.webp'
+          new = root / 'assets/profile-dwi-studio-rc4.webp'
+          assert original.is_file() and new.is_file()
+          preserved = {p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html' and p!=new}
+          assert len(preserved)==63
+          pages = sorted(root.glob('*.html'))
+          assert len(pages)==5
+          for p in pages:
+              html=p.read_text(encoding='utf-8')
+              assert html.count('3.14-rc3-staging')==1
+              html=html.replace('3.14-rc3-staging','3.14-rc4-staging')
+              if p.name in ('index.html','resume.html','contact.html'):
+                  assert html.count('src="assets/profile-dwi.webp"')==1, p
+                  html=html.replace('src="assets/profile-dwi.webp"','src="assets/profile-dwi-studio-rc4.webp"')
+              assert 'noindex,nofollow' in html
+              p.write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('RC4: new profile photo in 3 pages; original portrait, CV, media, styles and JavaScript unchanged.')
+          PYTHON
+      - name: V3.14 RC5 - concise STAR case studies and natural language
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          from collections import Counter
+          import re
+          root=Path('_site')
+          p=root/'case-studies.html'
+          before=p.read_text(encoding='utf-8')
+          html=before
+          configs={
+          'cahaya':('Penataan produksi konten','Konten TikTok terlalu berfokus pada hard selling; photoshoot jarang.','Mengatur produksi dan koordinasi 6 anggota tim untuk tiga brand.','Menyusun pilar dan kalender konten, briefing serta pelatihan tim.','Frekuensi photoshoot berdasarkan keterangan kandidat; 52 slot kalender adalah rencana, bukan output selesai.',[0],'<div><strong>3 bulan → 2 minggu</strong><span>Interval photoshoot</span><small>Keterangan kandidat</small></div>'),
+          'silindo':('Produksi kreatif & dokumentasi','Kebutuhan materi kreatif dan dokumentasi acara.','Menghasilkan materi kreatif selama periode freelance.','Memadukan editing dan AI; untuk URINDO, melanjutkan materi tim sebelumnya.','60 output individu berdasarkan konfirmasi kandidat; performa publikasi belum tersedia.',[0,2],''),
+          'nuansa':('Pengembangan penjualan online','Bisnis percetakan membutuhkan kanal penjualan online.','Mengembangkan toko Shopee dan mendukung operasional produksi.','Mengoptimalkan katalog, desain, strategi penjualan dan Shopee Ads.','ROAS dan omzet berdasarkan keterangan kandidat; belum diverifikasi independen. Omzet bukan seluruhnya hasil iklan.',[2,0],''),
+          'jc-sticker':('Pengelolaan operasional & e-commerce','Bisnis mengembangkan penjualan dari offline ke online.','Mengoordinasikan alur order, desain, produksi dan 10 anggota tim.','Membangun kanal Facebook, Shopee dan Tokopedia serta mengelola Meta Ads.','Volume pesanan berdasarkan keterangan kandidat; omzet historis bukan atribusi iklan.',[3,2],'')
+          }
+          for id,(title,situation,task,action,note,indices,extra) in configs.items():
+              pattern=r'(<article class="business-case" id="'+id+r'">)(.*?)(</article>)'
+              m=re.search(pattern,html,re.S)
+              assert m,id
+              body=m.group(2)
+              core=re.fullmatch(r'(<h3>.*?</h3><p class="experience-role">.*?</p>)(<p><b>Hasil:</b>.*?</p>)<div class="key-results">(.*?)</div>(<p class="impact-context">.*?</p>)<details class="business-detail"><summary>.*?</summary>(.*?)</details>(.*)',body,re.S)
+              assert core,id
+              header,result,metrics,evidence,detail,tail=core.groups()
+              cards=re.findall(r'<div><strong>.*?</div>',metrics,re.S)
+              assert len(cards)==(3 if id=='silindo' else 4),id
+              primary=extra+''.join(cards[i] for i in indices)
+              secondary=''.join(c for i,c in enumerate(cards) if i not in indices)
+              assert len(re.findall(r'<strong>',primary))==2
+              star='<p class="star-topic">'+title+'</p><div class="star-outcomes key-results">'+primary+'</div><p class="star-evidence">'+note+'</p><div class="star-steps"><p><b>Situasi</b> '+situation+'</p><p><b>Tugas</b> '+task+'</p><p><b>Tindakan</b> '+action+'</p></div>'
+              disclosure='<details class="business-detail"><summary>Rincian hasil, kontribusi &amp; bukti</summary>'+result+detail+'<div class="key-results">'+secondary+'</div>'+evidence+'</details>'
+              # Keep the AICoPS anchor and team results visible; place its original evidence image and full context inside disclosure.
+              if id=='silindo':
+                  sub=re.search(r'(<div id="aicops-content-plan">)(<h4>.*?</h4>)(<p class="experience-role">.*?</p>)(.*?)(<p><b>Hasil:</b>.*?</p>)(<a href="assets/evidence-aicops.webp".*?</a><p class="impact-context">.*?</p>)(</div>)',tail,re.S)
+                  assert sub
+                  start,heading,period,context,teamresult,proof,end=sub.groups()
+                  newsub=start+heading+period+teamresult+'<details class="business-detail"><summary>Rincian kalender dan bukti AICoPS</summary>'+context+proof+'</details>'+end
+                  tail=tail[:sub.start()]+newsub+tail[sub.end():]
+              html=html[:m.start()]+m.group(1)+header+star+disclosure+tail+m.group(3)+html[m.end():]
+          html=html.replace('Kontribusi terukur, evaluasi kinerja, dan sistem manajemen kreatif.','Empat contoh pengelolaan tim, pemasaran dan operasional, dengan hasil serta sumber data.')
+          html=html.replace('Masalah, tindakan, hasil, dan bukti.','Hasil utama terlebih dahulu. Buka rincian untuk melihat konteks dan bukti.')
+          css="""<style>
+          .ui-rc3 .business-case .star-topic{font-size:13px;font-weight:700;color:#775126;margin:12px 0 5px}
+          .ui-rc3 .business-case .star-outcomes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+          .ui-rc3 .business-case .star-outcomes>div{min-width:0}
+          .ui-rc3 .business-case .star-outcomes>div>strong{font-size:clamp(19px,3vw,32px);line-height:1.2}
+          .ui-rc3 .star-evidence{font-size:12px;color:#4b5960;line-height:1.55;margin:8px 0 16px}
+          .ui-rc3 .star-steps{display:grid;gap:8px;margin:12px 0 18px}
+          .ui-rc3 .star-steps p{display:grid;grid-template-columns:82px minmax(0,1fr);gap:12px;margin:0;padding:10px 12px;background:#fffdf8;border:1px solid #e5dbce;border-radius:11px;line-height:1.5;font-size:14px}
+          .ui-rc3 .star-steps b{color:#263f43}
+          .ui-rc3 .business-case .business-detail{margin-top:12px}
+          .ui-rc3 #aicops-content-plan{margin-top:22px}
+          @media(max-width:480px){.ui-rc3 .star-steps p{grid-template-columns:1fr;gap:3px;font-size:13px}.ui-rc3 .business-case .star-outcomes>div{padding:10px!important}}
+          </style>"""
+          assert html.count('</head>')==1
+          html=html.replace('</head>',css+'</head>')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs=[]
+                  self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  for k,v in attrs:
+                      if k in ('href','src','poster','data-video','data-case'): self.refs.append((tag,k,v))
+                      if k=='id':self.ids.append(v)
+          a,b=Audit(),Audit()
+          a.feed(before);b.feed(html)
+          assert Counter(a.refs)==Counter(b.refs)
+          assert Counter(a.ids)==Counter(b.ids)
+          for marker in ['17 Agustus–17 November 2026','8 Juli–13 Agustus 2026','November 2024–November 2025','Mei 2014–Maret 2024','1,56%','0,52%','≥0,8%','39 entri tim; 23 Posted, 2 Editing, 1 Schedule, 13 tanpa status','Performa publikasi belum tersedia','Omzet tidak seluruhnya diatribusikan ke iklan','15 prioritas utama','5 kerangka']:
+              assert marker in before and marker in html,marker
+          assert html.count('class="star-steps"')==4
+          assert html.count('class="star-outcomes key-results"')==4
+          preserved={f:sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file() and f!=p}
+          assert len(preserved)==68
+          assert html.count('3.14-rc4-staging')==1
+          html=html.replace('3.14-rc4-staging','3.14-rc5-staging')
+          p.write_text(html,encoding='utf-8')
+          assert all(sha256(f.read_bytes()).hexdigest()==h for f,h in preserved.items())
+          print('RC5 STAR: 4 cases with 2 lead metrics each; original evidence, links, dates, CV and 68 other files preserved.')
+          PYTHON
+      - name: V3.14 RC6 - SEO, image loading and accessibility static quality gate
+        run: |
+          set -euo pipefail
+          node --check _site/site.js
+          node --check _site/bento.js
+          node --check _site/rc3.js
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from html import escape
+          from urllib.parse import urlsplit, unquote
+          from hashlib import sha256
+          from collections import Counter
+          import json, re
+          root=Path('_site')
+          base='https://dwisetyoutomo.github.io/Portofolio-Staging/'
+          meta={
+          'index.html':('Dwi Setyo Utomo — Manajemen, Operasional Bisnis & Pemasaran Digital','Portofolio Dwi Setyo Utomo: lebih dari 10 tahun pengalaman lintas fungsi dalam koordinasi tim, operasional bisnis, e-commerce dan pemasaran digital.'),
+          'resume.html':('Resume Profesional | Dwi Setyo Utomo','Riwayat kerja, kompetensi manajemen, operasional bisnis, pemasaran digital dan e-commerce Dwi Setyo Utomo. Unduh satu CV profesional.'),
+          'work.html':('Karya Profesional | Dwi Setyo Utomo','Karya pilihan Dwi Setyo Utomo: produksi video, dokumentasi, strategi konten, riset KOL, sistem kerja dan proyek kreatif pribadi.'),
+          'case-studies.html':('Studi Kasus Bisnis & Operasional | Dwi Setyo Utomo','Studi kasus CGU, SILINDO, CV Nuansa dan JC Sticker: peran, tindakan, hasil, bukti dan keterbatasan pengukuran.'),
+          'contact.html':('Kontak Profesional | Dwi Setyo Utomo','Hubungi Dwi Setyo Utomo untuk peluang karier dan kolaborasi di bidang manajemen, operasional bisnis, e-commerce dan pemasaran digital.')
+          }
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[]; self.refs=[]; self.images=[]; self.meta={}; self.h1=0; self.main=0; self.lang=None; self.active=0; self.titles=0; self.canonical=[]; self.videos=[]; self.dialogs=[]; self.skip=0; self.menu=None; self.scripts=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  if tag=='html':self.lang=a.get('lang')
+                  if tag=='main' and a.get('id')=='main':self.main+=1
+                  if tag=='h1':self.h1+=1
+                  if tag=='title':self.titles+=1
+                  if tag=='a' and a.get('aria-current')=='page':self.active+=1
+                  if tag=='a' and a.get('href')=='#main':self.skip+=1
+                  if tag=='link' and a.get('rel')=='canonical':self.canonical.append(a.get('href'))
+                  if tag=='meta':self.meta.setdefault(a.get('name') or a.get('property'),[]).append(a.get('content'))
+                  if tag=='img':self.images.append(a)
+                  if tag=='video':self.videos.append(a)
+                  if tag=='dialog':self.dialogs.append(a)
+                  if tag=='button' and a.get('id')=='menu':self.menu=a
+                  if tag=='script' and a.get('src'):self.scripts.append(a)
+                  for k in ('href','src','poster'):
+                      if k in a and a[k]:self.refs.append((tag,k,a[k]))
+          def parse(html):
+              a=Audit();a.feed(html);return a
+          def once(html,pattern,replacement):
+              html,n=re.subn(pattern,replacement,html,count=1,flags=re.S)
+              assert n==1,pattern
+              return html
+          def tagattr(tag,key,val):
+              value=escape(str(val),quote=True)
+              pat=r'\s'+re.escape(key)+r'="[^"]*"'
+              if re.search(pat,tag):return re.sub(pat,lambda _: ' '+key+'="'+value+'"',tag,count=1)
+              end='/>' if tag.endswith('/>') else '>'
+              return tag[:-len(end)].rstrip()+' '+key+'="'+value+'"'+end
+          def set_meta(html,key,kind,value):
+              pat=r'<meta\b[^>]*\s'+kind+r'="'+re.escape(key)+r'"[^>]*>'
+              return once(html,pat,lambda m:tagattr(m.group(0),'content',value))
+          pages=sorted(root.glob('*.html'))
+          assert {p.name for p in pages}==set(meta)
+          unchanged={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          assert len(unchanged)==64
+          main_images={'index.html':'assets/profile-dwi-studio-rc4.webp','resume.html':'assets/profile-dwi-studio-rc4.webp','contact.html':'assets/profile-dwi-studio-rc4.webp','work.html':'assets/showreel-editorial-rc15.webp'}
+          for p in pages:
+              before=p.read_text(encoding='utf-8')
+              html=before
+              title,description=meta[p.name]
+              html=once(html,r'<title>.*?</title>',lambda _: '<title>'+escape(title)+'</title>')
+              for key,kind,val in [('description','name',description),('og:description','property',description),('twitter:description','name',description),('og:title','property',title),('twitter:title','name',title)]:
+                  html=set_meta(html,key,kind,val)
+              html=once(html,r'3\.14-rc[45]-staging','3.14-rc6-staging')
+              def img(m):
+                  tag=m.group(0)
+                  a=parse(tag).images[0]
+                  src=a.get('src','')
+                  tag=tagattr(tag,'decoding','async')
+                  if src==main_images.get(p.name):
+                      tag=tagattr(tag,'loading','eager')
+                      tag=tagattr(tag,'fetchpriority','high')
+                  elif not a.get('loading'):
+                      tag=tagattr(tag,'loading','lazy')
+                  if src.startswith('assets/tools/') and not(a.get('width') and a.get('height')):
+                      tag=tagattr(tag,'width','44')
+                      tag=tagattr(tag,'height','44')
+                  return tag
+              html=re.sub(r'<img\b[^>]*>',img,html)
+              if p.name=='index.html':
+                  person={'@context':'https://schema.org','@type':'Person','name':'Dwi Setyo Utomo','url':base,'image':base+'assets/profile-dwi-studio-rc4.webp','knowsAbout':['Manajemen tim','Operasional bisnis','E-commerce','Pemasaran digital','Produksi kreatif']}
+                  assert '</head>' in html and 'application/ld+json' not in html
+                  html=html.replace('</head>','<script type="application/ld+json">'+json.dumps(person,ensure_ascii=False)+'</script></head>')
+              # Preserve original reference targets, except descriptive metadata and image hints.
+              a,b=parse(before),parse(html)
+              assert Counter(a.refs)==Counter(b.refs),p
+              assert Counter(a.ids)==Counter(b.ids),p
+              assert len(b.ids)==len(set(b.ids)),p
+              assert b.lang=='id' and b.main==1 and b.h1==1 and b.titles==1 and b.active==1 and b.skip==1,p
+              assert b.meta['robots']==['noindex,nofollow'],p
+              canonical=base+('' if p.name=='index.html' else p.name)
+              assert b.canonical==[canonical] and b.meta['og:url']==[canonical],p
+              for field in ('description','og:title','og:description','og:image','twitter:card','twitter:title','twitter:description','twitter:image'):
+                  assert len(b.meta[field])==1 and b.meta[field][0],(p,field)
+              for field in ('og:image','twitter:image'):
+                  assert b.meta[field][0].startswith(base) and (root/b.meta[field][0][len(base):]).is_file(),(p,field)
+              assert all('alt' in i and i.get('width') and i.get('height') for i in b.images),p
+              assert sum(i.get('fetchpriority')=='high' for i in b.images)==int(p.name in main_images),p
+              assert all(i.get('preload')=='none' and not i.get('src') and 'autoplay' not in i for i in b.videos),p
+              assert b.menu and b.menu.get('aria-controls')=='navlinks' and b.menu.get('aria-expanded')=='false',p
+              assert all(d.get('aria-labelledby') in b.ids for d in b.dialogs),p
+              p.write_text(html,encoding='utf-8')
+          parsed={p.name:parse(p.read_text(encoding='utf-8')) for p in pages}
+          refs=0
+          downloads=[]
+          for name,a in parsed.items():
+              for tag,k,h in a.refs:
+                  u=urlsplit(h)
+                  if u.scheme or u.netloc:continue
+                  target=root/unquote(u.path) if u.path else root/name
+                  assert target.is_file(),(name,h)
+                  if u.fragment and target.name in parsed:assert unquote(u.fragment) in parsed[target.name].ids,(name,h)
+                  refs+=1
+                  if tag=='a' and k=='href' and h.startswith('downloads/'):downloads.append((name,h))
+          assert downloads==[('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in unchanged.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('RC6 static SEO/performance/accessibility: 5 pages; '+str(refs)+' local references; metadata, image dimensions, lazy/eager hints, keyboard landmarks, dialog names, one CV, unchanged 64 non-HTML files.')
+          PYTHON
+      - name: V3.15 phase 1 - contextual editorial review across five pages
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from collections import Counter
+          from html.parser import HTMLParser
+          from hashlib import sha256
+          import re
+          root=Path('_site')
+          rules={
+            'index.html':[
+              ('Ukuran tim, ROAS dan output SILINDO berdasarkan keterangan kandidat; pengalaman tidak seluruhnya pada jabatan manajerial.','Ukuran tim, ROAS dan hasil produksi SILINDO bersumber dari pengalaman kerja saya. Riwayat karier mencakup peran operasional dan manajerial.'),
+              ('Pola publikasi dan agenda photoshoot berdasarkan keterangan kandidat.','Pola publikasi dan agenda photoshoot bersumber dari pengalaman pengelolaan saya.'),
+            ],
+            'resume.html':[
+              ('keterangan kandidat, bukan atribusi iklan','berdasarkan pengalaman kerja saya, bukan atribusi iklan'),
+              ('Angka bisnis, ukuran tim dan 60 output berdasarkan keterangan kandidat;','Angka bisnis, ukuran tim dan 60 hasil produksi bersumber dari pengalaman kerja saya;'),
+              ('Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan dan operasional hingga e-commerce, pemasaran digital dan pengelolaan tim kreatif. Membangun kanal penjualan, mengatur produksi, dan mengembangkan konten berbantuan AI.','Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan dan operasional hingga e-commerce, pemasaran digital dan pengelolaan tim kreatif. Saya membangun kanal penjualan, mengatur produksi, dan mengembangkan konten berbantuan AI.'),
+            ],
+            'work.html':[
+              ('Karya profesional: video AI, kampanye konten, dokumentasi acara dan materi komersial. Dilengkapi eksplorasi film dan animasi pribadi.','Karya profesional saya mencakup video AI, kampanye konten, dokumentasi acara dan materi komersial, serta eksplorasi film dan animasi pribadi.'),
+              ('Peran: mengembangkan alur riset dan tracker untuk Admin KOL.','Peran: saya mengembangkan alur riset dan tracker untuk Admin KOL.'),
+              ('Peran: menyusun kalender kampanye bersama tim sejak Juli.','Peran: saya menyusun kalender kampanye bersama tim sejak Juli.'),
+              ('Peran: menyusun pilar dan kalender.','Peran: saya menyusun pilar dan kalender.'),
+            ],
+            'case-studies.html':[
+              ('Empat contoh pengelolaan tim, pemasaran dan operasional, dengan hasil serta sumber data.','Empat contoh kontribusi saya dalam pengelolaan tim, pemasaran dan operasional, beserta hasil dan sumber data.'),
+              ('Frekuensi photoshoot berdasarkan keterangan kandidat;','Frekuensi photoshoot bersumber dari pengalaman pengelolaan saya;'),
+              ('<small>Keterangan kandidat</small>','<small>Pengalaman pengelolaan</small>'),
+              ('60 output individu berdasarkan konfirmasi kandidat;','60 hasil produksi individu berdasarkan catatan pengalaman saya;'),
+              ('ROAS dan omzet berdasarkan keterangan kandidat;','ROAS dan omzet bersumber dari pengalaman kerja saya;'),
+              ('Volume pesanan berdasarkan keterangan kandidat;','Volume pesanan bersumber dari pengalaman operasional saya;'),
+              ('Laporan September dan keterangan kandidat.','Laporan September dan pengalaman pengelolaan saya.'),
+              ('60 output kreatif dibuat sendiri berdasarkan konfirmasi kandidat.','Saya menghasilkan 60 karya kreatif secara individu berdasarkan catatan pengalaman kerja.'),
+              ('Keterangan kandidat; ROAS dan omzet belum diverifikasi independen.','ROAS dan omzet bersumber dari pengalaman kerja saya; belum diverifikasi secara independen.'),
+              ('Keterangan kandidat; data iklan dan omzet belum diverifikasi independen.','Data iklan dan omzet bersumber dari pengalaman kerja saya; belum diverifikasi secara independen.'),
+              ('Menurut pengamatan kandidat,','Menurut pengamatan saya,'),
+              ('Angka bisnis, anggaran, ROAS, ukuran tim dan output SILINDO berdasarkan keterangan kandidat;','Angka bisnis, anggaran, ROAS, ukuran tim dan hasil produksi SILINDO bersumber dari pengalaman kerja saya;'),
+              ('Data pertumbuhan pengikut, jadwal publikasi, variasi konten, penggunaan Radar dan frekuensi photoshoot berdasarkan keterangan kandidat.','Data pertumbuhan pengikut, jadwal publikasi, variasi konten, penggunaan Radar dan frekuensi photoshoot bersumber dari pengalaman pengelolaan saya.'),
+              ('Rencana historis 30 hari saat masa kerja mencakup pengujian hook, CTA dan kata kunci; hasil uji belum tersedia.','Selama masa kerja, saya menyusun rencana optimasi 30 hari yang mencakup pengujian hook, CTA dan kata kunci; hasil uji belum tersedia.'),
+              ('Brief historis 30 hari — bukan program aktif','Rencana optimasi 30 hari selama masa kerja — bukan program aktif'),
+              ('Rincian rencana historis 30 hari (belum ada hasil aktual)','Rincian rencana optimasi 30 hari (belum ada hasil aktual)'),
+              ('Evaluasi historis rasio interaksi','Analisis rasio interaksi'),
+              ('Target evaluasi historis','Target evaluasi selama masa kerja'),
+              ('Catatan metodologi','Sumber data dan metodologi'),
+              ('<strong>Evaluasi &amp; tindak lanjut</strong>','<strong>Analisis &amp; strategi optimasi</strong>'),
+              ('<div class="impact-legend"><span><i></i>Sebelum</span><span><i></i>Setelah</span></div>','<div class="impact-legend"><span><i></i>Periode awal</span><span><i></i>Periode pembanding</span></div>'),
+              ('<b>Tugas</b> Mengatur produksi dan koordinasi 6 anggota tim untuk tiga brand.','<b>Tugas</b> Saya bertanggung jawab mengatur produksi dan koordinasi 6 anggota tim untuk tiga brand.'),
+              ('<b>Tugas</b> Menghasilkan materi kreatif selama periode freelance.','<b>Tugas</b> Saya bertanggung jawab menghasilkan materi kreatif selama periode freelance.'),
+              ('<b>Tugas</b> Mengembangkan toko Shopee dan mendukung operasional produksi.','<b>Tugas</b> Saya bertanggung jawab mengembangkan toko Shopee dan mendukung operasional produksi.'),
+              ('<b>Tugas</b> Mengoordinasikan alur order, desain, produksi dan 10 anggota tim.','<b>Tugas</b> Saya bertanggung jawab mengoordinasikan alur order, desain, produksi dan 10 anggota tim.'),
+            ],
+            'contact.html':[
+              ('Terbuka untuk peluang di strategi konten, kepemimpinan kreatif, produksi video AI, pemasaran digital dan e-commerce.','Saya terbuka untuk peluang di bidang manajemen, operasional bisnis, pemasaran digital, e-commerce, kepemimpinan kreatif dan produksi video berbantuan AI.'),
+              ('Terbuka untuk kesempatan kerja di Salatiga, Kabupaten Semarang, Kota Semarang, Solo dan sekitarnya, maupun remote.','Saya terbuka untuk kesempatan kerja di Salatiga, Kabupaten Semarang, Kota Semarang, Solo dan sekitarnya, maupun remote.'),
+            ],
+          }
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.structure=[]; self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  self.structure.append((tag,tuple((k,v) for k,v in attrs if not(tag=='meta' and k=='content' and dict(attrs).get('name')=='portfolio-version'))))
+              def handle_endtag(self,tag):
+                  self.structure.append(('/'+tag,()))
+              def handle_data(self,data):
+                  self.text.append(data)
+          assert {p.name for p in root.glob('*.html')}==set(rules)
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          for name,changes in rules.items():
+              p=root/name
+              before=p.read_text(encoding='utf-8')
+              html=before
+              for old,new in changes:
+                  assert html.count(old)==1,(name,old,html.count(old))
+                  html=html.replace(old,new,1)
+              assert before.count('3.14-rc6-staging')==1
+              html=html.replace('3.14-rc6-staging','3.15-editorial-review')
+              a,b=Audit(),Audit()
+              a.feed(before); b.feed(html)
+              assert a.structure==b.structure,(name,'structure changed')
+              oldtext,newtext=' '.join(a.text),' '.join(b.text)
+              assert re.findall(r'\d+(?:[.,]\d+)*',oldtext)==re.findall(r'\d+(?:[.,]\d+)*',newtext),(name,'numeric data changed')
+              assert not re.search(r'(?:keterangan|konfirmasi|pengamatan|kontribusi)\s+kandidat\b',newtext,re.I),(name,'third-person self-reference')
+              old_candidates=re.findall(r'\bkandidat\b',oldtext,re.I)
+              expected_remaining={'index.html':1,'resume.html':2,'work.html':1,'case-studies.html':7,'contact.html':0}
+              remaining=list(re.finditer(r'\bkandidat\b',newtext,re.I))
+              assert len(remaining)==expected_remaining[name],(name,'unexpected candidate count',len(remaining))
+              for match in remaining:
+                  print('Retained third-party candidate context:',newtext[max(0,match.start()-45):match.end()+45])
+              assert 'content="noindex,nofollow" name="robots"' in html
+              if name=='case-studies.html':
+                  assert all(m in html for m in ('22 Agustus','1,56%','0,52%','Periode awal','Periode pembanding'))
+              p.write_text(html,encoding='utf-8')
+              print(name,':',len(changes),'contextual editorial changes; numbers and HTML structure preserved')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 1 editorial quality gate passed: five pages; all non-HTML files unchanged.')
+          PYTHON
+      # Phase 1 approved by portfolio owner on 17 December 2026.
+      - name: V3.15 phase 2 - data integrity and source reconciliation
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          from decimal import Decimal, ROUND_HALF_UP
+          from datetime import date
+          import re
+          root=Path('_site')
+          # Locked master register 16 Dec and September report PDF pages 7-9.
+          # Daily raw analytics and independent business verification not available.
+          def pct(a,b):
+              return ((Decimal(b)/Decimal(a)-1)*100).quantize(Decimal('0.1'),rounding=ROUND_HALF_UP)
+          for a,b,c in [('1800','4800','166.7'),('81.8','160','95.6'),('0.41','1.23','200.0'),('1.56','0.52','-66.7'),('0.52','0.8','53.8')]:
+              assert pct(a,b)==Decimal(c)
+          assert Decimal('1.56')-Decimal('0.52')==Decimal('1.04')
+          a,b,c,d=date(2026,8,1),date(2026,8,22),date(2026,8,22),date(2026,9,20)
+          assert (b-a).days+1==22 and (d-c).days+1==30 and b==c and a<date(2026,8,17)<=b
+          assert 2+1+49==52 and 18+13+13+8==52
+          assert 8+7==15 and 1+1==2 and 15+2==17 and 9+8==17
+          assert 23+2+1+13==39
+          rules={
+            'index.html':[
+              ('Pola publikasi dan agenda photoshoot bersumber dari pengalaman pengelolaan saya.','Pola publikasi dan agenda photoshoot bersumber dari pengalaman pengelolaan saya, bukan rekap realisasi harian.'),
+            ],
+            'resume.html':[
+              ('Pola publikasi 6 konten/hari, interval 2 jam,','Pola publikasi 6 konten/hari, interval 2 jam (pola umum, bukan realisasi harian atau khusus kalender serial PEPiSUN),'),
+              ('Pada akun pendamping baru, pengikut berkembang dari 0 menjadi 50.','Pada akun pendamping baru, pengikut berkembang dari 0 menjadi 50 menurut pengalaman pengelolaan saya; periode pengukuran pengikut belum tercatat.'),
+              ('Rata-rata tayangan harian pada snapshot 20 September meningkat dari 81,8 menjadi 160;','Rata-rata tayangan harian pada snapshot 20 September meningkat dari 81,8 menjadi 160; kedua periode berbeda durasi dan beririsan pada tanggal batas.'),
+              ('Kalender tim Juni–Juli mencatat 39 entri dan 23 publikasi; bukan hasil individu.','Kalender tim Juni–Juli mencatat 39 entri dan 23 berstatus Posted pada snapshot; bukan hasil individu atau rekap akhir.'),
+              ('ROAS kampanye 6x; omzet toko Rp25 juta/bulan','ROAS kampanye 6x (pendapatan teratribusi iklan dibagi biaya iklan, bukan laba); omzet toko Rp25 juta/bulan'),
+            ],
+            'work.html':[
+              ('52 slot rencana, dengan 2 Tayang, 1 Produksi, 49 Draft pada snapshot 22 September. Bukan 26 publikasi akun.','52 slot rencana serial (dua slot per hari Senin–Sabtu), dengan 2 Tayang, 1 Produksi, 49 Draft pada snapshot 22 September. Berbeda dari 26 publikasi akun yang tercatat hingga akhir periode laporan.'),
+              ('Contoh 14 kandidat; belum ada outreach atau negosiasi saat pendataan.','Contoh 14 kandidat pada workbook screening; tidak dijumlahkan dengan pemetaan KOL keseluruhan. Belum ada outreach atau negosiasi saat pendataan.'),
+            ],
+            'case-studies.html':[
+              ('Pola publikasi 6 konten/hari setiap 2 jam;','Pola publikasi 6 konten/hari setiap 2 jam (pola umum menurut pengalaman kerja, bukan rekap realisasi harian);'),
+              ('<small>15 Agustus · 2 September</small>','<small>15 file Agustus · 2 file September</small>'),
+              ('52 slot adalah rencana; 26 unggahan akun adalah realisasi tercatat per 27 September.','52 slot adalah rencana kalender serial; 26 unggahan akun adalah publikasi tercatat per 27 September, bukan jumlah produksi individu atau realisasi kalender serial.'),
+              ('Akun TikTok pendamping brand dibangun dari 0 hingga 50 pengikut.','Akun TikTok pendamping brand dibangun dari 0 hingga 50 pengikut berdasarkan pengalaman pengelolaan saya; periode pengukuran pengikut belum tercatat.'),
+              ('Snapshot 20 September 2026: periode 1–22 Agustus vs 22 Agustus–20 September; tanggal 22 Agustus tercantum pada kedua rentang.','Teman PEPiSUN · Snapshot 20 September 2026: periode 1–22 Agustus (22 hari) vs 22 Agustus–20 September (30 hari); tanggal 22 Agustus tercantum pada kedua rentang. Rata-rata harian lebih tepat untuk membandingkan durasi berbeda. Periode awal juga mencakup awal masa kerja saya (17 Agustus); perbandingan ini bukan uji sebab-akibat.'),
+              ('Periode sumber: 1–22 Agustus vs 22 Agustus–20 September (tanggal 22 Agustus tercantum pada keduanya).','Periode sumber: 1–22 Agustus vs 22 Agustus–20 September (tanggal 22 Agustus tercantum pada keduanya). Data harian belum tersedia untuk membentuk rentang tanpa irisan.'),
+              ('Kalender PEPiSUN mencakup 52 slot rencana untuk 16 September–15 Oktober, bukan realisasi produksi;','Kalender serial PEPiSUN mencakup 52 slot rencana untuk 16 September–15 Oktober, dua slot per hari Senin–Sabtu; berbeda dari pola publikasi umum dan bukan realisasi produksi;'),
+              ('Inventaris MP4 menghitung versi per platform; unggahan, file dan carousel tidak dijumlahkan.','Inventaris MP4 menghitung versi per platform, bukan jumlah karya unik; unggahan, file dan carousel tidak dijumlahkan.'),
+              ('ROAS dan omzet bersumber dari pengalaman kerja saya; belum diverifikasi secara independen.','ROAS (pendapatan teratribusi iklan dibagi biaya iklan) dan omzet bersumber dari pengalaman kerja saya; belum diverifikasi secara independen. ROAS bukan laba.'),
+              ('39 entri tim; 23 Posted, 2 Editing, 1 Schedule, 13 tanpa status pada dokumen.','39 entri kalender tim; 23 Posted, 2 Editing, 1 Schedule, 13 tanpa status pada snapshot dokumen. Bukan laporan akhir kampanye.'),
+            ],
+            'contact.html':[],
+          }
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.structure=[];self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  self.structure.append((tag,tuple((k,v) for k,v in attrs if not(tag=='meta' and k=='content' and dict(attrs).get('name')=='portfolio-version'))))
+              def handle_endtag(self,tag):
+                  self.structure.append(('/'+tag,()))
+              def handle_data(self,data):
+                  self.text.append(data)
+          assert {p.name for p in root.glob('*.html')}==set(rules)
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          for name,changes in rules.items():
+              p=root/name
+              before=p.read_text(encoding='utf-8')
+              html=before
+              for old,new in changes:
+                  assert html.count(old)==1,(name,old,html.count(old))
+                  html=html.replace(old,new,1)
+              assert html.count('3.15-editorial-review')==1
+              html=html.replace('3.15-editorial-review','3.15-data-integrity-review')
+              a,b=Audit(),Audit()
+              a.feed(before);b.feed(html)
+              assert a.structure==b.structure,(name,'structure changed')
+              t0,t1=' '.join(a.text),' '.join(b.text)
+              n0=Counter(re.findall(r'\d+(?:[.,]\d+)*',t0))
+              n1=Counter(re.findall(r'\d+(?:[.,]\d+)*',t1))
+              assert not n0-n1,(name,'original numeric value removed',n0-n1)
+              assert not re.search(r'(?:keterangan|konfirmasi|pengamatan|kontribusi)\s+kandidat\b',t1,re.I)
+              assert 'content="noindex,nofollow" name="robots"' in html
+              p.write_text(html,encoding='utf-8')
+              print(name,':',len(changes),'data-context corrections; original numeric values and markup retained')
+          case=(root/'case-studies.html').read_text(encoding='utf-8')
+          for m in ['15 file Agustus · 2 file September','1,56%','0,52%','+201,9%','66,5%','Periode awal','Periode pembanding','22 hari','30 hari','17 Agustus','53,8%','52 slot','39 entri kalender tim','5 kerangka']:
+              assert m in case,m
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 2 passed: source arithmetic, calendar, inventory, overlapping dates, attribution and preserved stage 1; no raw-source verification claim.')
+          PYTHON
+      # Phase 2 approved by portfolio owner on 17 December 2026.
+      # Phase 3 only: consolidate repeated information; no dashboard redesign.
+      - name: V3.15 phase 3 - information consolidation and regression
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          from urllib.parse import urlsplit,unquote
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:150],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          case=pages['case-studies.html']
+          # Keep existing anchors, but give analytics one principal home.
+          impact=section(case,'impact')
+          output=section(case,'output-produksi')
+          evaluate=section(case,'evaluasi-interaksi')
+          study=re.search(r'<div class="study-detail"><div class="impact-layout">(<article class="impact-card">.*?</article>)(<article class="impact-card">.*?</article>)</div></div>',case,re.S)
+          assert study,'expected legacy duplicate dashboard'
+          chart,operations=study.groups()
+          old_study=study.group()
+          # Keep the actual chart and its phase-2 period caveats. Remove the
+          # repeated top KPI strip, move the source discrepancy into the chart.
+          note=re.search(r'<p class="impact-context">Periode sumber:.*?</p>',impact,re.S)
+          assert note
+          newimpact=re.sub(r'<div class="key-results">.*?</div></div><p class="impact-context">.*?</p>', '',impact,count=1,flags=re.S)
+          assert newimpact!=impact
+          newimpact=once(newimpact,'Performa akun &amp; output riset','Analisis performa akun')
+          # The legacy source note repeats the period already in the chart.
+          # Retain its unique data provenance and source percentage.
+          unique_note='<p class="impact-context">Data harian belum tersedia untuk membentuk rentang tanpa irisan. Persentase kunjungan profil dihitung dari angka tampil; sumber mencatat +201,9%.</p>'
+          chart=once(chart,'</article>',unique_note+'</article>')
+          # Detailed strategy lives in evaluation, not twice in both places.
+          chart=once(chart,'Distribusi dan kunjungan profil meningkat; respons aktif audiens menjadi fokus optimasi. Selama masa kerja, saya menyusun rencana optimasi 30 hari yang mencakup pengujian hook, CTA dan kata kunci; hasil uji belum tersedia.','Distribusi dan kunjungan profil meningkat; respons aktif audiens menjadi fokus optimasi. <a class="inline-link" href="#evaluasi-interaksi">Lihat analisis interaksi dan rencana optimasi ↗</a>.')
+          newimpact=once(newimpact,'</section>','<div class="study-detail"><div class="impact-layout" style="grid-template-columns:minmax(0,1fr)">'+chart+'</div></div></section>')
+          # Single operational register. Keep all unique metrics from the old
+          # operational dashboard and the complete publication/inventory cards.
+          unique_cards=[
+              '<div><strong>52</strong><span>Slot rencana kalender serial</span><small>4 pilar konten · bukan output selesai</small></div>',
+              '<div><strong>35</strong><span>SKU Pepico diaudit</span><small>Informasi &amp; SEO katalog</small></div>',
+              '<div><strong>58</strong><span>Kandidat KOL dipetakan</span><small>15 prioritas utama · bukan kerja sama</small></div>',
+          ]
+          newoutput=once(output,'Publikasi PEPiSUN &amp; inventaris tim','Perencanaan, riset &amp; hasil produksi')
+          newoutput=once(newoutput,'<div class="key-results">','<div class="key-results">'+''.join(unique_cards))
+          newoutput=once(newoutput,'</section>','<p class="impact-context">Rencana, riset, publikasi dan inventaris memiliki satuan berbeda; tidak dijumlahkan sebagai total produksi. <a class="inline-link" href="#leadership">Lihat sistem kerja ↓</a></p></section>')
+          # Keep the unique documented hypothesis and four-week plan together.
+          newevaluate=once(evaluate,'<span>Sebelum</span>','<span>Periode awal</span>')
+          newevaluate=once(newevaluate,'<span>Setelah</span>','<span>Periode pembanding</span>')
+          newevaluate=once(newevaluate,'<span>Hipotesis historis</span>','<span>Target rasio interaksi</span>')
+          newevaluate=once(newevaluate,'<summary>Rincian rencana optimasi 30 hari (belum ada hasil aktual)</summary>','<summary>Rincian rencana optimasi 30 hari (belum ada hasil aktual)</summary>')
+          case=once(case,impact,newimpact)
+          case=once(case,output,newoutput)
+          case=once(case,evaluate,newevaluate)
+          case=once(case,old_study,'')
+          # STAR summaries already state the situation. The disclosure retains
+          # result, detailed actions, scope, evidence and secondary metrics.
+          for id in ('cahaya','silindo','nuansa','jc-sticker'):
+              pattern=r'<article class="business-case" id="'+id+r'">.*?</article>'
+              m=re.search(pattern,case,re.S)
+              assert m,id
+              old=m.group()
+              new,n=re.subn(r'<p><b>Masalah:</b>.*?</p>','',old,count=1,flags=re.S)
+              assert n==1,id
+              case=once(case,old,new)
+          case=once(case,'Penerapan awal pilar dan kalender membuat konten TikTok lebih bervariasi; photoshoot menjadi dua minggu sekali. Lima kerangka evaluasi tetap berstatus rancangan, bukan sistem yang efektivitasnya telah diukur.','Penerapan awal pilar dan kalender membuat konten TikTok lebih bervariasi. <a class="inline-link" href="#cahaya">Lihat hasil perubahan frekuensi photoshoot ↗</a>. Lima kerangka evaluasi tetap berstatus rancangan, bukan sistem yang efektivitasnya telah diukur.')
+          # Keep card navigation/teasers; not a third duplicate performance strip.
+          case=once(case,'<div class="casebottom"><span>81,8 → 160 tayangan/hari</span>','<div class="casebottom"><span>Strategi serial &amp; produksi</span>')
+          case=once(case,'<div class="casebottom"><span>35 SKU diaudit</span>','<div class="casebottom"><span>Audit katalog &amp; SEO</span>')
+          case=once(case,'<div class="casebottom"><span>Photoshoot: 3 bulan → 2 minggu</span>','<div class="casebottom"><span>Koordinasi &amp; pengembangan tim</span>')
+          case=once(case,'<div class="casebottom"><span>58 kandidat diriset</span>','<div class="casebottom"><span>Riset &amp; screening kreator</span>')
+          case=once(case,'6 studi kasus ditampilkan.','6 proyek pilihan ditampilkan.')
+          case=once(case,'aria-label="Filter case study"','aria-label="Filter proyek pilihan"')
+          # Resume: retain career summary bullets; disclosure adds details,
+          # rather than repeating exactly the same scope a second time.
+          resume=pages['resume.html']
+          resume=once(resume,'<li>Memimpin 6 anggota tim kreatif untuk Qaira, PEPiSUN dan Cabidut; mendukung produksi lintas brand Pepico dan Mixue Bringin.</li>','<li>Mendukung produksi lintas brand Pepico dan Mixue Bringin di luar cakupan tim langsung.</li>')
+          resume=once(resume,'<li>Meningkatkan frekuensi photoshoot dari 3 bulan sekali menjadi 2 minggu sekali (~6 kali); mengelola anggaran KOL Rp2 juta dan photoshoot Rp4 juta per kegiatan.</li>','<li>Mengelola anggaran KOL Rp2 juta dan photoshoot Rp4 juta per kegiatan. Frekuensi photoshoot meningkat sekitar 6 kali; rincian periode tersedia pada <a class="inline-link" href="case-studies.html#cahaya">studi kasus CGU</a>.</li>')
+          resume=once(resume,'<li>Mengembangkan dashboard PWA dan KOL Radar untuk Admin KOL; mengaudit 35 SKU dan memetakan 58 kandidat KOL (15 prioritas, bukan kerja sama).</li>','<li>Mengembangkan dashboard PWA dan KOL Radar untuk Admin KOL; pemetaan KOL merupakan riset, bukan kerja sama. Rincian audit dan riset tersedia pada <a class="inline-link" href="case-studies.html#output-produksi">hasil operasional</a>.</li>')
+          resume=once(resume,'<li>Memproduksi sendiri 60 output kreatif untuk SILINDO, Think With Meida dan Podcast Citra Komunika; mengelola anggaran iklan Rp500 ribu/bulan.</li>','<li>Mengelola anggaran iklan Rp500 ribu/bulan untuk periode freelance.</li>')
+          # Exact duplicate team collaboration bullet in Nuansa disclosure.
+          resume=once(resume,'<li>Berkolaborasi dengan 16 orang dalam administrasi, e-commerce dan produksi.</li></ul></details>','</ul></details>')
+          resume=once(resume,'<li>Mengoordinasikan 10 anggota tim; mengawasi alur order, desain dan produksi serta mengembangkan ide penjualan.</li>','<li>Mengembangkan ide penjualan dan mengawasi proses operasional lintas fungsi.</li>')
+          updated=dict(pages)
+          updated['case-studies.html']=case
+          updated['resume.html']=resume
+          # Beranda remains executive summary; Karya retains standalone evidence;
+          # Kontak remains CTA. No forced deletion of useful cross-page context.
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[];self.refs=[];self.assets=[];self.controls=[];self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:
+                          v=a[k]
+                          self.refs.append((tag,k,v))
+                          if k!='href' or v.startswith(('assets/','downloads/')):self.assets.append((tag,k,v))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+              def handle_data(self,data):
+                  self.text.append(data)
+          def audit(s):
+              a=Audit();a.feed(s);return a
+          parsed={}
+          for name,html in updated.items():
+              before=pages[name]
+              html=once(html,'3.15-data-integrity-review','3.15-consolidation-review')
+              a,b=audit(before),audit(html)
+              assert Counter(a.ids)==Counter(b.ids),(name,'anchor changed')
+              assert len(b.ids)==len(set(b.ids)),name
+              assert Counter(a.assets)==Counter(b.assets),(name,'asset reference changed')
+              assert Counter(a.controls)==Counter(b.controls),(name,'interactive control changed')
+              # Existing destinations preserved; allow intentional new cross-links.
+              assert not set(a.refs)-set(b.refs),(name,'old link removed',set(a.refs)-set(b.refs))
+              assert 'content="noindex,nofollow" name="robots"' in html
+              assert not re.search(r'(?:keterangan|konfirmasi|pengamatan|kontribusi)\s+kandidat\b',' '.join(b.text),re.I)
+              parsed[name]=b
+              updated[name]=html
+              print(name,'visible-text characters:',len(' '.join(a.text)),'->',len(' '.join(b.text)))
+          for name,a in parsed.items():
+              for tag,k,h in a.refs:
+                  if k not in ('href','src','poster'):continue
+                  u=urlsplit(h)
+                  if u.scheme or u.netloc:continue
+                  target=root/unquote(u.path) if u.path else root/name
+                  assert target.is_file(),(name,h)
+                  if u.fragment and target.name in parsed:assert unquote(u.fragment) in parsed[target.name].ids,(name,h)
+          case=updated['case-studies.html']
+          for marker in ['17 Agustus','22 hari','30 hari','22 Agustus','1.800','4.800','81,8','160','0,41','1,23','1,56%','0,52%','+201,9%','66,5%','53,8%','15 file Agustus · 2 file September','52 slot','26 unggahan','15 prioritas utama','5 kerangka','39 entri kalender tim','23 Posted','2 Editing','1 Schedule','13 tanpa status','Rp25 juta','Rp60 juta','60 karya','14 kandidat','Periode awal','Periode pembanding','Hasil aktual uji 30 hari belum tersedia']:
+              assert marker.lower() in case.lower(),marker
+          assert case.count('class="impact-bar-group"')==3
+          assert case.count('id="impact"')==case.count('id="output-produksi"')==case.count('id="evaluasi-interaksi"')==1
+          assert case.count('class="output-grid"')==0
+          assert case.count('class="star-steps"')==4
+          for name,html in updated.items():(root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 3 passed: duplicate dashboard removed, operational register consolidated, four STAR and resume disclosures simplified; all original IDs, evidence, link destinations, assets and prior data gates preserved.')
+          PYTHON
+      # Phase 3 approved by portfolio owner on 17 December 2026.
+      # Phase 4 only: dashboard and chart presentation; phase 5 not started.
+      - name: V3.15 phase 4 - executive dashboard and proportional charts
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          from decimal import Decimal, ROUND_HALF_UP
+          from html import escape
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:140],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          case=pages['case-studies.html']
+          impact=section(case,'impact')
+          evaluation=section(case,'evaluasi-interaksi')
+          oldchart=re.search(r'<div class="study-detail"><div class="impact-layout" style="grid-template-columns:minmax\(0,1fr\)">(<article class="impact-card">.*?</article>)</div></div>',impact,re.S)
+          assert oldchart,'phase 3 consolidated chart not found'
+          old=oldchart.group(1)
+          period=re.search(r'<p>Teman PEPiSUN .*?</p>',old,re.S)
+          insight=re.search(r'<div class="impact-insight">.*?</div>',old,re.S)
+          note=re.search(r'<p class="impact-context">Data harian.*?</p>',old,re.S)
+          assert period and insight and note
+          # Each metric has its own zero-based scale; no mixed units, no trend line.
+          # Displayed report values are unchanged. Percentages from displayed values.
+          metrics=[
+              dict(key='daily',title='Tayangan per hari',a='81.8',b='160',al='81,8',bl='160',scale='200',sl='200',delta='+95,6%',direction='Naik',unit='tayangan/hari',context='Indikator utama untuk periode berbeda durasi.'),
+              dict(key='profile',title='Kunjungan profil per hari',a='0.41',b='1.23',al='0,41',bl='1,23',scale='1.5',sl='1,5',delta='≈ +200%',direction='Naik',unit='kunjungan/hari',context='Perhitungan dari angka tampil.'),
+              dict(key='total',title='Tayangan total',a='1800',b='4800',al='1.800',bl='4.800',scale='5000',sl='5.000',delta='+166,7%',direction='Naik',unit='tayangan',context='Volume total; dipengaruhi durasi pengamatan.'),
+              dict(key='interaction',title='Rasio interaksi',a='1.56',b='0.52',al='1,56%',bl='0,52%',scale='2',sl='2%',delta='≈ −66,7%',direction='Turun',unit='persen',context='Turun 1,04 poin persentase.'),
+          ]
+          def width(value,scale):
+              v=Decimal(value)/Decimal(scale)*100
+              assert Decimal(0)<=v<=Decimal(100)
+              return str(v.quantize(Decimal('0.0001'),rounding=ROUND_HALF_UP))
+          def bar(label,value,shown,scale,kind):
+              w=width(value,scale)
+              return ('<div class="exec-row '+kind+'"><div class="exec-row-label"><span>'+label+'</span><strong>'+shown+'</strong></div>'
+                      '<div class="exec-track" aria-hidden="true"><span class="exec-fill" data-value="'+value+'" data-scale="'+scale+'" style="width:'+w+'%"></span></div></div>')
+          def tile(m):
+              return ('<article class="exec-metric" data-metric="'+m['key']+'"><header class="exec-metric-head"><h4>'+m['title']+'</h4><span class="exec-delta '+('down' if m['direction']=='Turun' else 'up')+'">'+m['direction']+' '+m['delta']+'</span></header>'
+                      +bar('Awal',m['a'],m['al'],m['scale'],'baseline')+bar('Pembanding',m['b'],m['bl'],m['scale'],'comparison')
+                      +'<div class="exec-axis" aria-label="Skala dari nol hingga '+m['sl']+'"><span>0</span><span>'+m['sl']+'</span></div>'
+                      +'<p class="exec-unit">'+m['unit']+' · '+m['context']+'</p></article>')
+          dashboard=('<div class="exec-dashboard"><div class="exec-intro"><div class="exec-eyebrow">TEMAN PEPiSUN / DIGITAL PERFORMANCE</div><h3>Pertumbuhan media sosial</h3>'
+                     +period.group()+'</div><div class="exec-legend"><span><i class="baseline" aria-hidden="true"></i>Periode awal</span><span><i class="comparison" aria-hidden="true"></i>Periode pembanding</span></div>'
+                     +'<div class="exec-grid">'+''.join(tile(m) for m in metrics)+'</div>'
+                     +'<div class="exec-insight">'+insight.group()+'</div><div class="exec-source">'+note.group()
+                     +'<p class="impact-context">Rasio interaksi turun sekitar 66,7% berdasarkan angka tampil; laporan sumber mencatat −66,5%. Selisih dinyatakan sebagai perubahan relatif dan poin persentase, bukan penurunan jumlah interaksi.</p></div></div>')
+          dashboard=once(dashboard,'Distribusi dan kunjungan profil meningkat; respons aktif audiens menjadi fokus optimasi.','Distribusi dan kunjungan profil meningkat, sementara rasio interaksi turun. Konteks pengelolaan: peralihan dari dukungan Boost Ads ke konten organik, berdasarkan pengalaman kerja saya.')
+          newimpact=once(impact,oldchart.group(),dashboard)
+          # Actual interaction bars now live in the dashboard. Keep only target
+          # cards in the evaluation block, plus its hypothesis and detailed plan.
+          neweval=once(evaluation,'<div><strong>1,56%</strong><span>Periode awal</span></div><div><strong>0,52%</strong><span>Periode pembanding</span></div>','')
+          neweval=once(neweval,'<div class="key-results engagement-metrics">','<div class="exec-target-label">Target historis · bukan hasil aktual</div><div class="key-results engagement-metrics exec-targets">')
+          neweval=once(neweval,'<span>Target rasio interaksi</span>','<span>Target rasio interaksi</span><small>Rancangan 30 hari</small>')
+          neweval=once(neweval,'<span>Target traffic pencarian</span>','<span>Target traffic pencarian</span><small>Rancangan 30 hari</small>')
+          case=once(case,impact,newimpact)
+          # Owner clarification, 17 Dec 2026: previous account distribution
+          # used Boost Ads; content under his management used organic traffic.
+          # This is self-reported context, not a verified paid/organic split or causal test.
+          neweval=once(neweval,'Menurut pengamatan saya, penurunan rasio interaksi berkaitan dengan fase pengembangan audiens baru; hubungan sebab-akibat belum diuji.','Sebelum pengelolaan saya, distribusi akun menggunakan dukungan Boost Ads. Konten yang saya kelola mengandalkan traffic organik, tanpa Boost Ads, berdasarkan pengalaman kerja saya. Perbedaan metode distribusi dan fase pengembangan audiens perlu dipertimbangkan ketika membaca penurunan rasio interaksi. Data pemisahan traffic berbayar dan organik belum tersedia, sehingga besarnya pengaruh masing-masing faktor dan hubungan sebab-akibat belum dapat dipastikan.')
+          case=once(case,evaluation,neweval)
+          css="""<style>
+          #impact .exec-dashboard{--exec-ink:#263f43;--exec-muted:#53666a;--exec-line:#e0e8e3;--exec-base:#899c99;--exec-main:#37665d;box-sizing:border-box;min-width:0;width:100%;background:#fffdf9;border:1px solid #dbe4dc;border-radius:18px;padding:clamp(12px,2.5vw,24px);color:var(--exec-ink)}
+          #impact .exec-dashboard *,#evaluasi-interaksi .exec-targets *{box-sizing:border-box;min-width:0}
+          #impact .exec-intro h3{font-size:clamp(21px,3vw,30px);line-height:1.2;margin:6px 0 10px;color:var(--exec-ink)}
+          #impact .exec-eyebrow{font-size:11px;letter-spacing:.08em;font-weight:700;color:#37665d;overflow-wrap:anywhere}
+          #impact .exec-intro p,#impact .exec-source p{font-size:13px;line-height:1.65;color:var(--exec-muted);margin:0;overflow-wrap:anywhere}
+          #impact .exec-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:20px 0 14px;font-size:12px;color:var(--exec-muted)}
+          #impact .exec-legend span{display:flex;align-items:center;gap:7px}
+          #impact .exec-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--exec-base)}
+          #impact .exec-legend i.comparison{background:var(--exec-main)}
+          #impact .exec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+          #impact .exec-metric{min-width:0;display:flex;flex-direction:column;padding:clamp(12px,2vw,18px);border:1px solid var(--exec-line);border-radius:14px;background:white;box-shadow:none}
+          #impact .exec-metric-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;margin:0 0 14px}
+          #impact .exec-metric-head h4{font-size:15px;line-height:1.35;margin:0;font-weight:700;color:var(--exec-ink)}
+          #impact .exec-delta{font-size:12px;font-weight:700;line-height:1.4;white-space:normal}
+          #impact .exec-delta.up{color:#285e4c}
+          #impact .exec-delta.down{color:#985044}
+          #impact .exec-row{display:block;margin:0 0 10px}
+          #impact .exec-row-label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 5px;color:var(--exec-muted);font-size:12px}
+          #impact .exec-row-label strong{font-variant-numeric:tabular-nums;font-size:16px;color:var(--exec-ink);line-height:1.3;overflow-wrap:anywhere}
+          #impact .exec-row.comparison .exec-row-label strong{font-size:clamp(19px,2.7vw,25px)}
+          #impact .exec-track{display:block;height:12px;width:100%;background:#edf1ee;border-radius:3px;overflow:hidden}
+          #impact .exec-fill{display:block;height:100%;background:var(--exec-base);border-radius:3px;max-width:100%}
+          #impact .exec-row.comparison .exec-fill{background:var(--exec-main)}
+          #impact .exec-axis{display:flex;justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums;color:var(--exec-muted);border-top:1px solid var(--exec-line);padding-top:5px}
+          #impact .exec-unit{font-size:12px;color:var(--exec-muted);line-height:1.5;margin:10px 0 0;overflow-wrap:anywhere}
+          #impact .exec-insight{border-top:1px solid var(--exec-line);margin-top:18px;padding-top:12px}
+          #impact .exec-insight .impact-insight{margin:0;padding:0;background:transparent;border:0}
+          #impact .exec-source{margin-top:12px;padding-top:12px;border-top:1px solid var(--exec-line)}
+          #impact .exec-source p+p{margin-top:5px}
+          #evaluasi-interaksi .exec-target-label{font-size:12px;font-weight:700;color:#775126;margin:8px 0}
+          #evaluasi-interaksi .exec-targets{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+          #evaluasi-interaksi .exec-targets>div{border-style:dashed;min-width:0}
+          @media(max-width:680px){#impact .exec-grid{grid-template-columns:minmax(0,1fr)}}
+          @media(max-width:420px){#evaluasi-interaksi .exec-targets{grid-template-columns:minmax(0,1fr)}}
+          </style>"""
+          case=once(case,'</head>',css+'</head>')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[];self.refs=[];self.controls=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def audit(s):
+              a=Audit();a.feed(s);return a
+          for name,before in pages.items():
+              html=case if name=='case-studies.html' else before
+              html=once(html,'3.15-consolidation-review','3.15-dashboard-review')
+              a,b=audit(before),audit(html)
+              assert Counter(a.ids)==Counter(b.ids),(name,'anchor changed')
+              assert Counter(a.refs)==Counter(b.refs),(name,'link changed')
+              assert Counter(a.controls)==Counter(b.controls),(name,'control changed')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              if name!='case-studies.html':assert html.replace('3.15-dashboard-review','3.15-consolidation-review')==before
+              (root/name).write_text(html,encoding='utf-8')
+          assert case.count('class="exec-metric"')==4
+          assert case.count('class="exec-fill"')==8
+          assert case.count('class="impact-bar-group"')==0
+          assert 'Target historis · bukan hasil aktual' in case
+          for m in metrics:
+              for k in ('al','bl','delta','sl'):assert m[k] in newimpact,(m['key'],k)
+          for marker in ['17 Agustus','22 hari','30 hari','22 Agustus','+201,9%','66,5%','1,04 poin persentase','Periode awal','Periode pembanding','Data harian belum tersedia']:
+              assert marker in newimpact,marker
+          assert 'Hasil aktual uji 30 hari belum tersedia' in neweval
+          assert 'Boost Ads' in newimpact and 'tanpa Boost Ads' in neweval
+          assert 'Data pemisahan traffic berbayar dan organik belum tersedia' in neweval
+          assert '≥0,8%' in neweval and '≥2%' in neweval
+          for id in ('output-produksi','leadership','metodologi','work'):
+              assert section(case,id)==section(pages['case-studies.html'],id),id
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 4 passed: four metric cards; eight independently scaled zero-based bars; separate historical targets; original anchors, links, evidence and previous gates preserved.')
+          for m in metrics:print(m['key'],m['a'],m['b'],'scale',m['scale'],'widths',width(m['a'],m['scale']),width(m['b'],m['scale']))
+          PYTHON
+      # Phase 4 (including Boost Ads vs organic context) approved by portfolio owner on 17 December 2026.
+      # Phase 5: case-study architecture only; leadership content changes belong to phase 6.
+      - name: V3.15 phase 5 - hiring manager reading architecture
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          from urllib.parse import urlsplit, unquote
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:120],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          before=pages['case-studies.html']
+          case=before
+          previous_order=['riwayat-iklan','impact','output-produksi','evaluasi-interaksi','work','leadership','metodologi']
+          order=['riwayat-iklan','impact','evaluasi-interaksi','output-produksi','leadership','work','metodologi']
+          old_sections={id:section(case,id) for id in previous_order}
+          # Only reorder existing complete sections. No duplicated data, no altered metrics.
+          start=case.index(old_sections[previous_order[0]])
+          end=case.index(old_sections[previous_order[-1]])+len(old_sections[previous_order[-1]])
+          region=case[start:end]
+          assert re.sub(r'\s+','',region)==re.sub(r'\s+','',''.join(old_sections[id] for id in previous_order)), 'unexpected intervening markup'
+          case=case[:start]+''.join(old_sections[id] for id in order)+case[end:]
+          # Explicit reading map before the first case. No new numerical claims.
+          links=[
+              ('riwayat-iklan','Pengalaman profesional','Peran, tanggung jawab dan hasil utama'),
+              ('impact','Performa digital','Dashboard dan indikator akun'),
+              ('evaluasi-interaksi','Analisis interaksi','Konteks distribusi dan rencana optimasi'),
+              ('output-produksi','Operasional','Perencanaan, riset dan realisasi'),
+              ('leadership','Kepemimpinan','Koordinasi tim dan rancangan sistem'),
+              ('work','Proyek pilihan','Kontribusi dan dokumentasi karya'),
+              ('metodologi','Sumber dan metodologi','Definisi, periode dan batasan data'),
+          ]
+          reading='<div class="case-reading" role="navigation" aria-label="Panduan membaca studi kasus"><h2>Jelajahi studi kasus</h2><p>Mulai dari pengalaman profesional, lalu telusuri analisis dan bukti yang relevan dengan kebutuhan posisi.</p><div class="case-reading-grid">'+''.join('<a href="#'+id+'"><strong>'+title+'</strong><small>'+desc+'</small></a>' for id,title,desc in links)+'</div></div>'
+          case=once(case,old_sections['riwayat-iklan'],reading+old_sections['riwayat-iklan'])
+          business=section(case,'riwayat-iklan')
+          changed=once(business,'<h2>Empat studi kasus profesional.</h2>','<h2>Empat studi kasus profesional.</h2>')
+          changed=once(changed,'Hasil utama terlebih dahulu. Buka rincian untuk melihat konteks dan bukti.','Hasil utama disajikan terlebih dahulu, dilanjutkan dengan situasi, tanggung jawab, tindakan dan rincian hasil serta bukti.')
+          # Make each STAR card self-explanatory without moving or copying evidence.
+          for id in ('cahaya','silindo','nuansa','jc-sticker'):
+              m=re.search(r'<article class="business-case" id="'+id+r'">.*?</article>',changed,re.S)
+              assert m,id
+              orig=m.group()
+              item=once(orig,'<div class="star-outcomes key-results">','<h4 class="case-result-label">Hasil utama</h4><div class="star-outcomes key-results">')
+              item=once(item,'<div class="star-steps">','<h4 class="case-result-label">Konteks &amp; kontribusi saya</h4><div class="star-steps">')
+              item=once(item,'<b>Tugas</b>','<b>Peran</b>')
+              item=once(item,'<summary>Rincian hasil, kontribusi &amp; bukti</summary>','<summary>Rincian hasil, kontribusi &amp; bukti</summary>')
+              changed=once(changed,orig,item)
+          case=once(case,business,changed)
+          # Name the project list unambiguously; preserve the six existing cards.
+          work=section(case,'work')
+          case=once(case,work,once(work,'<h2>Proyek &amp; kontribusi</h2>','<h2>Proyek pilihan &amp; dokumentasi</h2>'))
+          css="""<style>
+          main .case-reading{box-sizing:border-box;min-width:0;margin:0 0 24px;padding:clamp(12px,2.5vw,22px);border:1px solid #dbe4dc;border-radius:16px;background:#fffdf9;color:#263f43}
+          main .case-reading h2{font-size:clamp(19px,2.5vw,24px);line-height:1.25;margin:0 0 5px}
+          main .case-reading p{font-size:13px;line-height:1.6;color:#53666a;margin:0 0 12px}
+          main .case-reading-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+          main .case-reading-grid a{display:flex;flex-direction:column;min-width:0;gap:3px;padding:10px 12px;border:1px solid #e0e8e3;border-radius:10px;background:white;color:#263f43;text-decoration:none;overflow-wrap:anywhere;line-height:1.4}
+          main .case-reading-grid a strong{font-size:13px;color:#37665d}
+          main .case-reading-grid a small{font-size:11px;color:#53666a}
+          main .case-reading-grid a:hover,main .case-reading-grid a:focus-visible{border-color:#37665d;outline:2px solid #37665d;outline-offset:2px}
+          #riwayat-iklan .case-result-label{font-size:12px;line-height:1.35;letter-spacing:.02em;color:#53666a;margin:14px 0 5px;font-weight:700}
+          #riwayat-iklan .star-outcomes{margin-top:6px}
+          #riwayat-iklan .star-steps{margin-top:6px}
+          #riwayat-iklan,#impact,#evaluasi-interaksi,#output-produksi,#leadership,#work,#metodologi{scroll-margin-top:100px}
+          @media(max-width:760px){main .case-reading-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          @media(max-width:420px){main .case-reading-grid{grid-template-columns:minmax(0,1fr)}}
+          </style>"""
+          case=once(case,'</head>',css+'</head>')
+          # Preserve all approved analytic, operations, leadership and methodology
+          # sections byte-for-byte, even though their reading order changes.
+          for id in ('impact','evaluasi-interaksi','output-produksi','leadership','metodologi'):
+              assert section(case,id)==old_sections[id],id
+          assert [case.index(section(case,id)) for id in order]==sorted(case.index(section(case,id)) for id in order)
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[];self.refs=[];self.controls=[];self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+              def handle_data(self,data):self.text.append(data)
+          def audit(s):
+              a=Audit();a.feed(s);return a
+          a,b=audit(before),audit(case)
+          assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids))
+          assert Counter(a.controls)==Counter(b.controls)
+          assert not Counter(a.refs)-Counter(b.refs)
+          assert Counter(b.refs)-Counter(a.refs)==Counter(('a','href','#'+id) for id,_,_ in links)
+          # Compare all visible numeric tokens as a multiset (section order changed).
+          def nums(a):return Counter(re.findall(r'\d+(?:[.,]\d+)*',' '.join(t for t in a.text if not re.search(r'\{[^}]*\}',t))))
+          # CSS adds numeric tokens but the page content itself must not change.
+          def body(s):return s[s.index('<body'):s.index('</body>')]
+          assert nums(audit(body(before)))==nums(audit(body(case))), 'visible numeric values changed'
+          assert case.count('class="business-case"')==4 and case.count('class="star-steps"')==4
+          assert case.count('class="exec-metric"')==4 and case.count('class="exec-fill"')==8
+          assert case.count('class="case-result-label"')==8
+          assert 'tanpa Boost Ads' in case and 'Data pemisahan traffic berbayar dan organik belum tersedia' in case
+          for name,original in pages.items():
+              html=case if name=='case-studies.html' else original
+              html=once(html,'3.15-dashboard-review','3.15-architecture-review')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              (root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 5 passed: seven-section reading map; four STAR cards; preserved all numeric content, original anchors, evidence, dashboard, Boost Ads context and leadership sections; 69 files.')
+          print('Reading order:', ' > '.join(order))
+          PYTHON
+      # Phase 5 approved by portfolio owner on 17 December 2026.
+      # Phase 6 only: leadership positioning and evidence boundaries.
+      - name: V3.15 phase 6 - leadership and management evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:160],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          before=pages['case-studies.html']
+          original=section(before,'leadership')
+          lead=original
+          # Source: locked master register 16 December 2026; September
+          # performance report PDF pp. 10 and 12 (coordination and monitoring).
+          # Team sizes self-reported; no employee names, scores or internal raw documents.
+          lead=once(lead,'<h2>Sistem manajemen tim</h2>','<h2>Kepemimpinan &amp; sistem manajemen</h2><p>Pengelolaan tim, koordinasi lintas fungsi dan pengembangan cara kerja.</p>')
+          old_overview='<div class="lead-overview"><article><span class="lead-label">KONTRIBUSI TERDOKUMENTASI</span><h3>Koordinasi &amp; pengembangan tim</h3><p>Briefing mingguan, pembagian tugas, review produksi, materi pelatihan AI, serta pelaporan kepada manajemen.</p></article><article><span class="lead-label">OUTPUT EVALUASI</span><h3>5 kerangka kerja dirancang</h3><p>Usulan sistem task, monitoring, evaluasi, koordinasi, dan tindak lanjut. Status: rancangan perbaikan.</p></article></div>'
+          scope='<div class="lm-panel lm-scope"><h3>Lingkup tanggung jawab</h3><p class="lm-intro">Pengalaman kepemimpinan dan kolaborasi lintas fungsi; jumlah personel bukan akumulasi satu tim.</p><div class="lm-grid lm-scope-grid"><article><small>CGU · Manajer Konten</small><strong>6 anggota tim langsung</strong><p>Qaira, PEPiSUN dan Cabidut; dukungan lintas brand Pepico dan Mixue Bringin. Mengatur prioritas, produksi dan koordinasi tim.</p><a href="#cahaya">Studi kasus CGU</a></article><article><small>JC Sticker · Admin E-commerce hingga Manajer</small><strong>10 anggota tim dikoordinasikan</strong><p>Mengoordinasikan order, desain, produksi dan ide penjualan.</p><a href="#jc-sticker">Studi kasus JC Sticker</a></article><article><small>Nuansa · Spesialis E-commerce, Administrasi &amp; Produksi</small><strong>16 orang dalam kolaborasi</strong><p>Lingkup administrasi, e-commerce dan produksi; bukan tim bawahan langsung.</p><a href="#nuansa">Studi kasus Nuansa</a></article></div><p class="lm-note">Lingkup tim dan peran bersumber dari pengalaman kerja saya. Keputusan akhir rekrutmen dan kewenangan formal di luar lingkup ini tidak diklaim.</p></div>'
+          actual='<div class="lm-panel lm-actual"><span class="lm-label">PRAKTIK KERJA TERDOKUMENTASI</span><h3>Koordinasi &amp; pengembangan tim CGU</h3><div class="lm-grid lm-actual-grid"><article><h4>Prioritas &amp; koordinasi</h4><p>Briefing mingguan mengenai progres dan kendala, pengarahan konten dan lokasi shooting, serta penyampaian evaluasi owner kepada tim.</p></article><article><h4>Pengelolaan tugas &amp; review</h4><p>Menyederhanakan to-do menjadi tugas, PIC, tenggat dan status; memantau tindak lanjut, pembaruan hasil dan review produksi.</p></article><article><h4>Pengembangan kompetensi</h4><p>Materi pelatihan 22 September 2026: storyboard, prompt, anchor, motion control, SEO caption, Google Flow dan CapCut. Hasil praktik peserta belum tercatat sebagai capaian final.</p></article><article><h4>Dukungan seleksi SDM</h4><p>Meninjau portofolio dan video tes content creator, mengoordinasikan komunikasi serta menyampaikan bahan seleksi kepada owner. Keputusan akhir rekrutmen tidak diklaim.</p></article></div><p class="lm-note">Dasar: laporan internal September 2026. Monitoring PIC mencerminkan kelengkapan status dan bukti, bukan skor produktivitas individu atau hasil akhir tim. <a href="#output-produksi">Lihat cakupan operasional</a>.</p></div>'
+          planned='<div class="lm-panel lm-proposal"><span class="lm-label">RANCANGAN · EFEKTIVITAS BELUM DIUKUR</span><h3>5 kerangka kerja dirancang</h3><p>Usulan penguatan pengelolaan tugas, monitoring, evaluasi, koordinasi dan tindak lanjut; dibedakan dari praktik kerja yang sudah terdokumentasi.</p></div>'
+          lead=once(lead,old_overview,scope+actual+planned)
+          lead=once(lead,'<summary>Lihat 5 kerangka manajemen dan indikator evaluasi</summary>','<summary>Lihat 5 rancangan kerangka manajemen dan indikator evaluasi</summary>')
+          lead=once(lead,'<h3>Kerangka operasional kreatif</h3><span>Usulan sistem kerja</span>','<h3>Kerangka operasional kreatif</h3><span>Usulan sistem kerja · bukan SOP yang telah disahkan</span>')
+          lead=once(lead,'<h3>Target evaluasi selama masa kerja</h3><p>Rancangan saat periode kerja; hasil aktual belum diukur.</p>','<h3>Target evaluasi selama masa kerja</h3><p>Rancangan saat periode kerja; bukan realisasi KPI, hasil aktual belum diukur.</p>')
+          # Preserve complete framework cards, the existing result link, and actual/prior caveats.
+          for cls in ('fw-grid','lead-target'):
+              assert 'class="'+cls+'"' in lead
+          fw=re.search(r'<div class="fw-grid">.*?</article></div>',original,re.S)
+          assert fw and fw.group() in lead,'framework details altered'
+          assert lead.count('class="fw"')==5
+          assert lead.count('class="lm-panel')==3
+          case=once(before,original,lead)
+          css="""<style>
+          #leadership .lm-panel{box-sizing:border-box;min-width:0;margin:0 0 14px;padding:clamp(13px,2.5vw,22px);border:1px solid #dbe4dc;border-radius:16px;background:#fffdf9;color:#263f43}
+          #leadership .lm-panel *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+          #leadership .lm-panel h3{font-size:clamp(18px,2.4vw,23px);line-height:1.25;margin:4px 0 8px}
+          #leadership .lm-panel p{font-size:13px;line-height:1.65;color:#53666a;margin:6px 0 0}
+          #leadership .lm-grid{display:grid;gap:10px;margin-top:12px}
+          #leadership .lm-scope-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+          #leadership .lm-actual-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+          #leadership .lm-grid article{padding:13px;background:#fff;border:1px solid #e0e8e3;border-radius:11px}
+          #leadership .lm-grid article small{display:block;font-size:11px;color:#53666a;margin-bottom:7px;line-height:1.5}
+          #leadership .lm-grid article strong{display:block;font-size:clamp(16px,2vw,19px);line-height:1.35;color:#37665d}
+          #leadership .lm-grid h4{font-size:15px;line-height:1.4;margin:0;color:#263f43}
+          #leadership .lm-grid a,#leadership .lm-note a{display:inline-block;font-weight:700;font-size:12px;color:#37665d;text-decoration:underline;text-underline-offset:3px;margin-top:7px}
+          #leadership .lm-label{font-size:10px;letter-spacing:.06em;font-weight:700;color:#37665d;display:block;line-height:1.5}
+          #leadership .lm-proposal{border-style:dashed;background:#fffaf2}
+          #leadership .lm-proposal .lm-label{color:#775126}
+          #leadership .lm-panel .lm-note{border-top:1px solid #e0e8e3;padding-top:9px;margin-top:12px;font-size:12px}
+          @media(max-width:760px){#leadership .lm-scope-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          @media(max-width:520px){#leadership .lm-scope-grid,#leadership .lm-actual-grid{grid-template-columns:minmax(0,1fr)}}
+          </style>"""
+          case=once(case,'</head>',css+'</head>')
+          for id in ('riwayat-iklan','impact','evaluasi-interaksi','output-produksi','work','metodologi'):
+              assert section(case,id)==section(before,id),id
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.refs=[];self.controls=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def audit(s):
+              a=Audit();a.feed(s);return a
+          a,b=audit(before),audit(case)
+          assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids))
+          assert Counter(a.controls)==Counter(b.controls)
+          assert not Counter(a.refs)-Counter(b.refs)
+          assert Counter(b.refs)-Counter(a.refs)==Counter(('a','href','#'+id) for id in ('cahaya','jc-sticker','nuansa','output-produksi'))
+          for h in ('#cahaya','#jc-sticker','#nuansa','#output-produksi'):assert h[1:] in b.ids
+          for m in ('6 anggota tim langsung','10 anggota tim dikoordinasikan','16 orang dalam kolaborasi','bukan tim bawahan langsung','PRAKTIK KERJA TERDOKUMENTASI','RANCANGAN · EFEKTIVITAS BELUM DIUKUR','5 kerangka kerja dirancang','22 September 2026','bukan skor produktivitas individu','Keputusan akhir rekrutmen tidak diklaim','hasil aktual belum diukur'):
+              assert m in lead,m
+          assert 'tanpa Boost Ads' in case and case.count('class="exec-fill"')==8
+          for name,old in pages.items():
+              html=case if name=='case-studies.html' else old
+              html=once(html,'3.15-architecture-review','3.15-leadership-review')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              (root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 6 passed: three distinct responsibility scopes; four documented management practices; five unchanged proposed framework cards; no private staff data; all approved sections and 69 files preserved.')
+          PYTHON
+      # Phase 6 approved by portfolio owner on 17 December 2026.
+      # Phase 7 only: operational performance; source methodology review remains phase 8.
+      - name: V3.15 phase 7 - operational performance and evidence separation
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:160],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          before=pages['case-studies.html']
+          old=section(before,'output-produksi')
+          # Source: September internal report PDF pages 4-5, 7-8, 11-12.
+          # Calendar statuses are snapshot counts, not actual account publication.
+          # SKU observations are audit findings, not verified improvements.
+          # Never publish individual staff names, scores, or KOL identities.
+          assert sum([18,13,13,8])==52 and sum([2,1,49])==52
+          assert 8+7==15 and 1+1==2 and 15+2==17 and 9+8==17
+          assert 18+17==35 and 15+20==35
+          assert 15+26+17==58
+          def bar(parts,total,label):
+              assert sum(n for _,n,_ in parts)==total
+              return '<div class="op-stack" aria-label="'+label+'" role="img">'+''.join('<span data-count="'+str(n)+'" data-total="'+str(total)+'" class="'+style+'" style="width:'+str(round(n/total*100,6))+'%"></span>' for _,n,style in parts)+'</div><div class="op-legend">'+''.join('<span><i class="'+style+'" aria-hidden="true"></i>'+title+' <b>'+str(n)+'</b></span>' for title,n,style in parts)+'</div>'
+          def stat(value,label,detail):
+              return '<div class="op-stat"><strong>'+value+'</strong><span>'+label+'</span><small>'+detail+'</small></div>'
+          def panel(key,label,title,content):
+              return '<article class="op-panel" data-op="'+key+'"><span class="op-label">'+label+'</span><h3>'+title+'</h3>'+content+'</article>'
+          plan=panel('plan','RENCANA · SNAPSHOT KALENDER','Perencanaan konten serial PEPiSUN',
+              stat('52','Slot rencana kalender serial','16 September–15 Oktober 2026 · dua slot/hari, Senin–Sabtu')+
+              '<h4>Komposisi empat pilar</h4>'+bar([('Parenting',18,'tone-a'),('Edukasi',13,'tone-b'),('Tips',13,'tone-c'),('Soft selling',8,'tone-d')],52,'Parenting 18, edukasi 13, tips 13, soft selling 8 dari 52 slot')+
+              '<h4>Status kalender per 22 September</h4>'+bar([('Tayang',2,'tone-a'),('Produksi',1,'tone-c'),('Draft',49,'tone-neutral')],52,'2 tayang, 1 produksi, 49 draft dari 52 slot')+
+              '<p>Snapshot kalender revisi, bukan rekap publikasi akun atau tingkat penyelesaian akhir. Pola umum publikasi memiliki cakupan berbeda.</p>')
+          prod=panel('production','HASIL TERCATAT · DUA SUMBER BERBEDA','Produksi &amp; publikasi',
+              '<div class="op-metrics">'+stat('26','Unggahan TikTok Teman PEPiSUN','Pemetaan profil per 27 September 2026')+stat('17','File MP4 tim','15 file Agustus · 2 file September')+stat('3','Carousel Instagram','Inventaris Agustus–September')+'</div>'+
+              '<h4>Inventaris MP4 menurut platform</h4><div class="op-table" role="table" aria-label="Inventaris MP4 per bulan dan platform"><div role="row" class="op-table-head"><span role="columnheader">Periode</span><span role="columnheader">TikTok</span><span role="columnheader">Instagram</span><span role="columnheader">Total</span></div><div role="row"><span role="cell">Agustus</span><span role="cell">8</span><span role="cell">7</span><span role="cell">15</span></div><div role="row"><span role="cell">September</span><span role="cell">1</span><span role="cell">1</span><span role="cell">2</span></div><div role="row" class="op-table-total"><span role="cell">Total</span><span role="cell">9</span><span role="cell">8</span><span role="cell">17</span></div></div>'+
+              '<p>File dihitung per versi platform, bukan karya unik. Publikasi, MP4 dan carousel tidak dijumlahkan, serta bukan klaim produksi individu.</p>')
+          audit_panel=panel('audit','AUDIT TERDOKUMENTASI','Audit katalog &amp; prioritas pembenahan Pepico',
+              stat('35','SKU diaudit','Judul, deskripsi, atribut, video, hashtag dan ukuran')+
+              '<h4>Ketersediaan video produk</h4>'+bar([('Memiliki video',18,'tone-a'),('Belum',17,'tone-neutral')],35,'18 SKU memiliki video, 17 belum')+
+              '<h4>Kelengkapan lima hashtag</h4>'+bar([('Lengkap',15,'tone-a'),('Belum',20,'tone-neutral')],35,'15 SKU memiliki lima hashtag, 20 belum')+
+              '<p><b>8 deskripsi ukuran</b> ditandai untuk perapian. Naskah SEO dan prioritas pembenahan disusun; pelengkapan video masih berjalan pada sebagian SKU. Dampak pada peringkat, traffic, retur dan penjualan belum diukur.</p>')
+          kol=panel('kol','RISET · BUKAN KERJA SAMA','Pemetaan KOL &amp; affiliate Jawa Timur',
+              stat('58','Kandidat KOL dipetakan','PEPiSUN · pembaruan 23 September 2026')+
+              '<h4>Distribusi prioritas screening</h4>'+bar([('A · utama',15,'tone-a'),('B · potensial',26,'tone-b'),('C · cadangan',17,'tone-c')],58,'15 prioritas A, 26 potensial B, 17 cadangan C')+
+              '<p>Seluruh profil pada tracker Mobile masih berstatus belum dihubungi pada snapshot. Hasilnya adalah riset dan shortlist, bukan outreach, kontrak atau penjualan. Contoh workbook KOL Radar tidak ditambahkan ke jumlah ini.</p>')
+          monitor=panel('monitor','MONITORING · BUKAN SKOR PRODUKTIVITAS','Kontrol operasional &amp; pelaporan',
+              stat('5','PIC kreatif dipantau','7–26 September 2026 · snapshot pelaporan')+
+              '<p>Status tugas, pembaruan hasil dan ketersediaan bukti ditinjau. Satuan tugas antarperan berbeda; kelengkapan laporan tidak sama dengan produktivitas atau capaian akhir tim. Tidak dibuat skor gabungan maupun publikasi kinerja personal.</p><p><a class="inline-link" href="#leadership">Lihat sistem kerja ↓</a></p>')
+          new=re.sub(r'<div class="key-results">.*?</section>','<p class="op-context">CGU · Laporan 1–27 September 2026; periode inventaris dan snapshot mengikuti masing-masing sumber.</p><div class="op-grid">'+plan+prod+audit_panel+kol+monitor+'</div><p class="impact-context">Rencana, riset, publikasi dan inventaris memiliki satuan berbeda; tidak dijumlahkan sebagai total produksi.</p></section>',old,count=1,flags=re.S)
+          assert new!=old and new.count('class="op-panel"')==5
+          case=once(before,old,new)
+          css="""<style>
+          #output-produksi .op-context{font-size:13px;color:#53666a;line-height:1.6;margin:0 0 12px}
+          #output-produksi .op-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+          #output-produksi .op-panel{min-width:0;box-sizing:border-box;padding:clamp(13px,2.4vw,20px);border:1px solid #dbe4dc;border-radius:16px;background:#fffdf9;color:#263f43}
+          #output-produksi .op-panel *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+          #output-produksi .op-panel[data-op="monitor"]{grid-column:1/-1}
+          #output-produksi .op-label{font-size:10px;letter-spacing:.05em;font-weight:700;color:#53666a;line-height:1.5;display:block}
+          #output-produksi .op-panel h3{font-size:clamp(18px,2.4vw,23px);line-height:1.3;margin:6px 0 12px}
+          #output-produksi .op-panel h4{font-size:13px;margin:14px 0 6px;line-height:1.4}
+          #output-produksi .op-panel p{font-size:13px;line-height:1.65;margin:10px 0 0;color:#53666a}
+          #output-produksi .op-stat{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid #e0e8e3;background:#fff;border-radius:10px}
+          #output-produksi .op-stat strong{font-size:clamp(24px,3vw,32px);line-height:1.15;color:#37665d;font-variant-numeric:tabular-nums}
+          #output-produksi .op-stat span{font-size:13px;font-weight:700;line-height:1.4}
+          #output-produksi .op-stat small{font-size:11px;line-height:1.5;color:#53666a}
+          #output-produksi .op-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+          #output-produksi .op-stack{display:flex;width:100%;height:14px;border-radius:4px;overflow:hidden;background:#edf1ee}
+          #output-produksi .op-stack span{height:100%;flex:none}
+          #output-produksi .tone-a{background:#37665d}
+          #output-produksi .tone-b{background:#77938b}
+          #output-produksi .tone-c{background:#c1a269}
+          #output-produksi .tone-d{background:#b5c8c0}
+          #output-produksi .tone-neutral{background:#dce2df}
+          #output-produksi .op-legend{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:11px;color:#53666a;margin-top:7px;line-height:1.5}
+          #output-produksi .op-legend span{display:inline-flex;align-items:center;gap:5px}
+          #output-produksi .op-legend i{display:inline-block;flex:none;width:9px;height:9px;border-radius:2px}
+          #output-produksi .op-table{font-size:11px;font-variant-numeric:tabular-nums}
+          #output-produksi .op-table [role=row]{display:grid;grid-template-columns:1.2fr repeat(3,minmax(0,1fr));gap:5px;padding:6px 3px;border-bottom:1px solid #e0e8e3}
+          #output-produksi .op-table [role=row]>span:not(:first-child){text-align:right}
+          #output-produksi .op-table-head,#output-produksi .op-table-total{font-weight:700;color:#263f43}
+          @media(max-width:760px){#output-produksi .op-grid{grid-template-columns:minmax(0,1fr)}}
+          @media(max-width:420px){#output-produksi .op-metrics{grid-template-columns:minmax(0,1fr)}}
+          </style>"""
+          case=once(case,'</head>',css+'</head>')
+          for id in ('riwayat-iklan','impact','evaluasi-interaksi','leadership','work','metodologi'):
+              assert section(case,id)==section(before,id),id
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.refs=[];self.controls=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def parse(s):
+              a=Audit();a.feed(s);return a
+          a,b=parse(before),parse(case)
+          assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids))
+          assert Counter(a.refs)==Counter(b.refs) and Counter(a.controls)==Counter(b.controls)
+          for m in ('52','26','17','3','35','58','5','15 file Agustus · 2 file September','2 tayang, 1 produksi, 49 draft','15 prioritas A','belum dihubungi','tidak dijumlahkan','bukan skor','7–26 September 2026'):
+              assert m.lower() in new.lower(),m
+          assert new.count('class="op-stack"')==5
+          for name,oldpage in pages.items():
+              html=case if name=='case-studies.html' else oldpage
+              html=once(html,'3.15-leadership-review','3.15-operational-review')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              (root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 7 passed: five operational panels; source counts reconciled; five proportional breakdowns; plan, publication, inventory, audit, research and monitoring explicitly separated; all approved sections and 69 files preserved.')
+          PYTHON
+      # Phase 7 approved by portfolio owner on 17 December 2026.
+      # Phase 8 only: concise source register and interpretation boundaries.
+      - name: V3.15 phase 8 - data sources methodology and limitations
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:160],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          before=pages['case-studies.html']
+          old=section(before,'metodologi')
+          assert 'omzet JC Sticker adalah angka historis' in old and '21 September 2026' in old
+          assert old.count('class="impact-context"')==2
+          # Source: locked master register 16 Dec 2026; internal September
+          # report pp. 4-12; previously approved owner clarification on Boost Ads.
+          groups=[
+              ('Sumber data','<p>Laporan Kinerja dan Evaluasi Tim Konten September 2026 (periode utama 1–27 September) menjadi dasar analytics, kalender, inventaris, audit SKU, riset KOL dan monitoring. Bukti AICoPS berasal dari kalender tim; contoh 14 kandidat Jawa Timur dari workbook KOL Radar 21 September 2026, tidak ditambahkan ke 58 kandidat pemetaan.</p><p>Angka bisnis, anggaran, ROAS, lingkup tim, hasil produksi individu SILINDO, pertumbuhan pengikut, pola publikasi, variasi konten, penggunaan Radar dan frekuensi photoshoot bersumber dari pengalaman kerja saya.</p>'),
+              ('Definisi &amp; periode','<p>Rata-rata harian menormalkan durasi pengamatan; perubahan relatif dihitung dari angka tampil. Rasio interaksi mengikuti definisi laporan sumber; formula pembilang dan penyebut belum terverifikasi. Rentang analytics beririsan pada 22 Agustus; perbedaan pembulatan dan angka sumber dijelaskan pada <a href="#impact">dashboard performa digital</a>.</p><p>Slot kalender adalah rencana; unggahan adalah publikasi satu akun; MP4 adalah versi file per platform, bukan karya unik. Rincian periode dan status tersedia pada <a href="#output-produksi">hasil operasional</a>. Satuan berbeda tidak dijumlahkan.</p>'),
+              ('Atribusi kontribusi','<p>Data akun dan hasil tim tidak diatribusikan seluruhnya kepada saya atau dianggap bukti penjualan. Kalender tim AICoPS berbeda dari produksi individu SILINDO. Nuansa merupakan lingkup kolaborasi, bukan bawahan langsung. Pemetaan KOL adalah riset, bukan kerja sama atau hasil outreach.</p>'),
+              ('Interpretasi bisnis','<p>ROAS adalah pendapatan teratribusi iklan dibagi biaya iklan, bukan laba. Omzet Nuansa merupakan omzet toko; omzet JC Sticker adalah angka historis usaha (rata-rata atau puncak belum dibedakan), bukan pendapatan teratribusi iklan. ROAS JC tidak tersedia. Angka bisnis dan ROAS belum diverifikasi secara independen.</p>'),
+              ('Keterbatasan &amp; status hasil','<p>Data mentah analytics, pemisahan traffic berbayar dan organik, serta verifikasi dashboard sumber belum tersedia. Konteks Boost Ads vs organik berasal dari pengalaman saya, bukan uji sebab-akibat. Periode pertumbuhan pengikut belum tercatat.</p><p>Kerangka manajemen dan target optimasi 30 hari merupakan rancangan saat masa kerja, bukan realisasi. Efektivitas AI, sistem kerja, hasil pelatihan, dampak penjualan dan hasil uji belum diukur atau belum terdokumentasi. Bukti publik tidak memuat identitas personal dan dokumen internal mentah.</p>')
+          ]
+          content='<p class="md-intro">Saya membedakan data terdokumentasi, pengalaman kerja pribadi, hasil penghitungan dan rancangan agar kontribusi dapat dinilai sesuai konteksnya.</p><div class="md-grid">'+''.join('<article class="md-group"><h3>'+h+'</h3>'+p+'</article>' for h,p in groups)+'</div>'
+          new='<section class="section" id="metodologi"><div class="sectionhead"><h2>Sumber data dan metodologi</h2></div><p class="md-summary">Dasar pembacaan: sumber, definisi, atribusi dan keterbatasan. Angka utama tetap berada pada bagian analisis masing-masing.</p><details class="disclosure md-details"><summary>Lihat sumber, definisi dan batasan data</summary>'+content+'</details></section>'
+          case=once(before,old,new)
+          css="""<style>
+          #metodologi .md-summary,#metodologi .md-intro{font-size:13px;line-height:1.65;color:#53666a;margin:0 0 12px}
+          #metodologi .md-details{min-width:0;box-sizing:border-box}
+          #metodologi .md-intro{margin-top:12px}
+          #metodologi .md-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+          #metodologi .md-group{min-width:0;box-sizing:border-box;border:1px solid #dbe4dc;border-radius:12px;padding:clamp(12px,2vw,18px);background:#fffdf9;color:#263f43;overflow-wrap:anywhere}
+          #metodologi .md-group:last-child{grid-column:1/-1}
+          #metodologi .md-group h3{font-size:15px;line-height:1.4;margin:0 0 8px;color:#37665d}
+          #metodologi .md-group p{font-size:13px;line-height:1.65;color:#53666a;margin:0}
+          #metodologi .md-group p+p{margin-top:8px}
+          #metodologi .md-group a{color:#37665d;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+          @media(max-width:680px){#metodologi .md-grid{grid-template-columns:minmax(0,1fr)}}
+          </style>"""
+          case=once(case,'</head>',css+'</head>')
+          for id in ('riwayat-iklan','impact','evaluasi-interaksi','output-produksi','leadership','work'):
+              assert section(case,id)==section(before,id),id
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.refs=[];self.controls=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def parse(s):
+              a=Audit();a.feed(s);return a
+          a,b=parse(before),parse(case)
+          assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids))
+          assert Counter(a.controls)==Counter(b.controls)
+          assert not Counter(a.refs)-Counter(b.refs)
+          assert Counter(b.refs)-Counter(a.refs)==Counter([('a','href','#impact'),('a','href','#output-produksi')])
+          assert 'impact' in b.ids and 'output-produksi' in b.ids
+          assert new.count('class="md-group"')==5
+          for m in ('21 September 2026','14 kandidat','58 kandidat','22 Agustus','omzet JC Sticker adalah angka historis','ROAS JC tidak tersedia','bukan bawahan langsung','data mentah analytics','traffic berbayar dan organik','Boost Ads','30 hari','bukan uji sebab-akibat','tidak dijumlahkan','bukan kerja sama','hasil produksi individu SILINDO','formula pembilang dan penyebut belum terverifikasi'):
+              assert m.lower() in new.lower(),m
+          for m in ('0,41','1,23','+201,9%','1,56%','0,52%','66,5%','66,7%','52','26','15 Oktober','27 September'):
+              assert m in case,m
+          for name,oldpage in pages.items():
+              html=case if name=='case-studies.html' else oldpage
+              html=once(html,'3.15-operational-review','3.15-methodology-review')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              (root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 8 passed: five methodology groups, original limitations retained, duplicate metrics referred to canonical sections, all approved sections and 69 files preserved.')
+          PYTHON
+      # Phase 8 approved by portfolio owner on 17 December 2026.
+      # Phase 9 only: homepage positioning, executive summary and recruiter CTA.
+      - name: V3.15 phase 9 - homepage positioning and recruiter journey
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:160],s.count(old))
+              return s.replace(old,new,1)
+          def section(s,id):
+              m=re.search(r'<section\b[^>]*\bid="'+re.escape(id)+r'"[^>]*>.*?</section>',s,re.S)
+              assert m,id
+              return m.group()
+          before=pages['index.html']
+          home=before
+          rules=[
+              ('<p class="roleline">Manajemen · Operasional Bisnis · Pemasaran Digital</p>','<p class="roleline">Manajemen Tim · Operasional Bisnis · Pemasaran Digital</p>'),
+              ('<p class="lede">Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan hingga manajemen tim, e-commerce dan pemasaran digital. Saya mengembangkan kanal penjualan, menata alur produksi, dan memanfaatkan teknologi untuk mendukung pekerjaan tim.</p>','<p class="lede">Saya membawa pengalaman lintas fungsi dalam pengelolaan tim, operasional bisnis, e-commerce dan pemasaran digital. Fokus saya adalah menata prioritas, mengembangkan kanal penjualan, dan mengoordinasikan pekerjaan lintas fungsi, dengan teknologi dan AI sebagai alat pendukung.</p>'),
+              ('<a class="btn primary" href="resume.html">Lihat Resume ↗</a>','<a class="btn primary" href="case-studies.html">Lihat studi kasus ↗</a><a class="btn" href="resume.html">Lihat resume ↗</a>'),
+              ('<h2>Rekam jejak profesional.</h2>','<h2>Ringkasan eksekutif.</h2>'),
+              ('<p>Pengalaman lintas fungsi</p>','<p>Rekam jejak lintas fungsi dan kontribusi terpilih</p>'),
+              ('<strong>6–10 orang</strong><span>Koordinasi tim</span><small>6 di CGU; 10 di JC Sticker</small>','<strong>6 / 10 orang</strong><span>Lingkup koordinasi tim</span><small>6 di CGU; 10 di JC Sticker · perusahaan berbeda</small>'),
+              ('<strong>60 output</strong><span>Produksi kreatif SILINDO</span>','<strong>60 karya</strong><span>Produksi kreatif SILINDO</span>'),
+              ('<small>Kampanye CV Nuansa</small>','<small>Kampanye CV Nuansa · bukan laba</small>'),
+              ('Ukuran tim, ROAS dan hasil produksi SILINDO bersumber dari pengalaman kerja saya. Riwayat karier mencakup peran operasional dan manajerial.','Ukuran tim, ROAS dan produksi individu SILINDO bersumber dari pengalaman kerja saya; bukan verifikasi independen. Pengalaman profesional mencakup peran operasional dan manajerial, bukan seluruhnya masa jabatan manajer. <a class="inline-link" href="case-studies.html#metodologi">Sumber dan metodologi ↗</a>.'),
+              ('<h2>Kompetensi dalam praktik.</h2>','<h2>Kompetensi utama.</h2>'),
+              ('<p>Pengelolaan tim, proses kerja dan pemasaran</p>','<p>Nilai yang saya bawa untuk tim dan bisnis</p>'),
+              ('<h3>Manajemen &amp; kepemimpinan</h3><p>Koordinasi tim, briefing, pembagian tugas, pelatihan dan evaluasi.</p>','<h3>Manajemen &amp; kepemimpinan</h3><p>Penentuan prioritas, koordinasi tim, review pekerjaan dan pengembangan kompetensi SDM.</p>'),
+              ('<h3>Operasional bisnis</h3><p>Pengelolaan alur order, desain dan produksi serta pengembangan alat kerja.</p>','<h3>Operasional bisnis</h3><p>Pengelolaan alur order dan produksi, kontrol kualitas informasi produk serta pengembangan alat kerja.</p>'),
+              ('<h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan marketplace, iklan digital, strategi konten dan riset KOL.</p>','<h3>Pemasaran &amp; e-commerce</h3><p>Pengembangan kanal penjualan, strategi konten, iklan digital dan riset KOL.</p>'),
+              ('<h3>Produksi kreatif &amp; AI</h3><p>Video komersial, dokumentasi, penyuntingan dan motion graphics.</p>','<h3>Teknologi &amp; produksi kreatif</h3><p>Pemanfaatan AI, penyuntingan dan dokumentasi untuk mendukung proses produksi dan pengembangan tim.</p>'),
+              ('<h2>Ringkasan hasil kerja.</h2>','<h2>Contoh hasil operasional CGU.</h2>'),
+              ('<strong>39 entri tim · 23 tercatat tayang</strong>','<strong>39 entri tim · 23 berstatus Posted pada snapshot</strong>'),
+              ('<strong>35 SKU diaudit</strong>','<strong>Audit informasi produk &amp; prioritas pembenahan</strong>'),
+              ('Koordinasi 10 orang; pengawasan alur order, desain dan produksi serta pengembangan ide penjualan.','Pengawasan alur order, desain dan produksi serta pengembangan ide penjualan.'),
+              ('Membangun e-commerce, strategi penjualan dan desain; ROAS kampanye Shopee Ads 6×.','Membangun kanal e-commerce, strategi penjualan dan desain toko.'),
+              ('<h2 id="contact-title">Mari berkolaborasi.</h2><p>Terbuka untuk peluang kerja dan kolaborasi profesional.</p>','<h2 id="contact-title">Mari diskusikan kebutuhan tim Anda.</h2><p>Saya terbuka untuk peluang manajerial, operasional bisnis, pemasaran digital dan e-commerce, baik onsite maupun remote.</p>'),
+          ]
+          for old,new in rules:
+              home=once(home,old,new)
+          # Recruiter reads competencies immediately after executive summary;
+          # the CGU snapshot is supporting evidence, not the primary identity.
+          summary=section(home,'work-summary')
+          competencies=section(home,'business-impact')
+          home=once(home,summary,'')
+          home=once(home,competencies,competencies+summary)
+          # Keep links, original assets and all downstream sections; only the
+          # homepage hierarchy and wording are in scope.
+          css="""<style>
+          .home-page .intro-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:100%}
+          .home-page .intro-actions .btn{box-sizing:border-box;min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere;text-align:center;justify-content:center;line-height:1.35}
+          .home-page .intro-actions .primary{grid-column:auto}
+          .home-page .intro .roleline{line-height:1.4;overflow-wrap:anywhere}
+          .home-page .intro .lede{line-height:1.65}
+          .home-page #impact .key-results>div{min-width:0;overflow-wrap:anywhere}
+          @media(max-width:420px){.home-page .intro-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          </style>"""
+          home=once(home,'</head>',css+'</head>')
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.refs=[];self.controls=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def parse(s):
+              a=Audit();a.feed(s);return a
+          a,b=parse(before),parse(home)
+          assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids))
+          assert Counter(a.controls)==Counter(b.controls)
+          assert not Counter(a.refs)-Counter(b.refs)
+          assert Counter(b.refs)-Counter(a.refs)==Counter([('a','href','case-studies.html'),('a','href','case-studies.html#metodologi')])
+          order=['impact','business-impact','work-summary','selected-projects']
+          assert [home.index(section(home,id)) for id in order]==sorted(home.index(section(home,id)) for id in order)
+          assert section(home,'tools')==section(before,'tools')
+          case=pages['case-studies.html']
+          for m in ('10+ tahun','6 / 10 orang','6×','60 karya','52 slot rencana · 26 unggahan tercatat','39 entri tim · 23 berstatus Posted','35','58','15 prioritas; bukan kerja sama','bukan seluruhnya masa jabatan manajer'):
+              assert m in home,m
+          assert 'id="metodologi"' in case
+          for name,oldpage in pages.items():
+              html=home if name=='index.html' else oldpage
+              html=once(html,'3.15-methodology-review','3.15-homepage-review')
+              assert 'content="noindex,nofollow" name="robots"' in html
+              (root/name).write_text(html,encoding='utf-8')
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phase 9 passed: homepage executive summary, four competencies, four hero CTAs, clear attribution, preserved links/assets and approved case-study content; 69 files.')
+          PYTHON
+      # Owner authorized consolidated review on 17 December 2026; production remains locked.
+      - name: V3.15 phases 10-14 - resume gallery contact design and responsive refinement
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from hashlib import sha256
+          from urllib.parse import urlsplit,unquote
+          import re
+          root=Path('_site')
+          pages={p.name:p.read_text(encoding='utf-8') for p in root.glob('*.html')}
+          assert set(pages)=={'index.html','resume.html','work.html','case-studies.html','contact.html'}
+          preserved={p:sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.suffix!='.html'}
+          def once(s,old,new):
+              assert s.count(old)==1,(old[:140],s.count(old))
+              return s.replace(old,new,1)
+          resume=pages['resume.html']
+          for old,new in [
+              ('Manajemen · Pemasaran Digital · Operasional &amp; Produksi Kreatif','Manajemen Tim · Operasional Bisnis · Pemasaran Digital'),
+              ('Lebih dari 10 tahun pengalaman lintas fungsi, dari layanan pelanggan dan operasional hingga e-commerce, pemasaran digital dan pengelolaan tim kreatif. Saya membangun kanal penjualan, mengatur produksi, dan mengembangkan konten berbantuan AI.','Lebih dari 10 tahun pengalaman lintas fungsi, mencakup operasional bisnis, pengelolaan tim, e-commerce dan pemasaran digital. Saya berfokus pada prioritas, kanal penjualan dan koordinasi lintas fungsi, dengan teknologi dan AI sebagai alat pendukung.'),
+              ('<small>CV Nuansa</small>','<small>Kampanye CV Nuansa · bukan laba</small>'),
+              ('<span>Output kreatif</span>','<span>Karya kreatif</span>'),
+              ('<small>CGU (6) · JC Sticker (10)</small>','<small>CGU (6) · JC Sticker (10), perusahaan berbeda</small>'),
+              ('Mengaudit 35 SKU dan memetakan 58 kandidat KOL (15 prioritas).','Mengaudit 35 SKU dan memetakan 58 kandidat KOL (15 prioritas; bukan kerja sama).'),
+              ('Memproduksi sendiri 60 output kreatif untuk SILINDO, Think With Meida dan Podcast Citra Komunika.','Memproduksi sendiri 60 karya kreatif untuk SILINDO, Think With Meida dan Podcast Citra Komunika.'),
+              ('Berkolaborasi dengan 16 orang dalam administrasi, e-commerce dan produksi.','Berkolaborasi dengan 16 orang dalam administrasi, e-commerce dan produksi; bukan bawahan langsung.'),
+          ]:resume=once(resume,old,new)
+          work=pages['work.html']
+          for old,new in [
+              ('Karya profesional saya mencakup video AI, kampanye konten, dokumentasi acara dan materi komersial, serta eksplorasi film dan animasi pribadi.','Bukti karya profesional saya mencakup produksi kreatif, kampanye konten dan dokumentasi acara. Strategi serta sistem kerja disajikan terpisah dari eksplorasi film dan animasi pribadi.'),
+              ('<p>Produksi kreatif dan kontribusi untuk merek serta institusi.</p>','<p>Kontribusi profesional untuk merek dan institusi. Buka detail untuk melihat peran, tujuan dan batasan bukti.</p>'),
+              ('<p>Bukti ringkasan data sumber; dokumen internal dan identitas kreator tidak dipublikasikan.</p>','<p>Cuplikan bukti strategi, perencanaan dan alat kerja. Dokumen internal mentah serta identitas kreator tidak dipublikasikan.</p>'),
+              ('<h2>Proses di balik karya.</h2><p>Telusuri strategi, kontribusi dan hasil yang terdokumentasi.</p>','<h2>Strategi di balik karya.</h2><p>Untuk penilaian manajerial, telusuri kontribusi, hasil operasional dan sumber data pada studi kasus.</p>'),
+          ]:work=once(work,old,new)
+          contact=pages['contact.html']
+          for old,new in [
+              ('<h1>Mari terhubung.</h1>','<h1>Diskusikan kebutuhan tim Anda.</h1>'),
+              ('Saya terbuka untuk peluang di bidang manajemen, operasional bisnis, pemasaran digital, e-commerce, kepemimpinan kreatif dan produksi video berbantuan AI.','Saya terbuka untuk peluang manajerial, operasional bisnis, pemasaran digital dan e-commerce. Teknologi dan produksi kreatif menjadi kompetensi pendukung.'),
+              ('<h2>Bidang kolaborasi.</h2>','<h2>Fokus profesional.</h2>'),
+              ('<li>Strategi konten dan media sosial</li><li>Video AI dan produksi kreatif</li><li>Pemasaran digital dan e-commerce</li><li>Kepemimpinan dan operasional kreatif</li>','<li>Manajemen tim dan pengembangan kompetensi</li><li>Operasional bisnis dan koordinasi lintas fungsi</li><li>Pemasaran digital dan e-commerce</li><li>Teknologi dan produksi kreatif sebagai pendukung</li>'),
+              ('<h2>Kenali pekerjaan saya.</h2><p>Lihat karya, kontribusi dan hasil kerja yang terdokumentasi.</p>','<h2>Dokumen dan bukti pengalaman.</h2><p>Lihat resume untuk riwayat kerja dan CV, serta studi kasus untuk hasil dan konteks kontribusi.</p>'),
+              ('<div class="actions"><a class="btn" href="work.html">Jelajahi karya ↗</a>','<div class="actions"><a class="btn primary" href="resume.html">Lihat resume &amp; CV ↗</a><a class="btn" href="work.html">Jelajahi karya ↗</a>'),
+          ]:contact=once(contact,old,new)
+          css="""<style>
+          .ui-rc2 main{--review-ink:#263f43;--review-muted:#53666a;--review-accent:#37665d;--review-line:#dbe4dc;--review-surface:#fffdf9}
+          .ui-rc2 main :is(h1,h2,h3,h4){overflow-wrap:anywhere}
+          .ui-rc2 main :is(.btn,.gallery-view,.rc3-case-filter){min-height:44px;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+          .ui-rc2 main :is(.rr-actions,.contact-next .actions,.cta-links){display:flex;flex-wrap:wrap;gap:8px}
+          .ui-rc2 main :is(.rr-actions,.contact-next .actions,.cta-links) .btn{min-width:0;max-width:100%}
+          .ui-rc2 main :is(.rr-job,.gallery-card,.contact-methods article,.project-tile){min-width:0}
+          .ui-rc2 main :is(.rr-summary,.gallery-role,.contact-methods p){overflow-wrap:anywhere;line-height:1.6}
+          .ui-rc2 main :is(a,button,summary):focus-visible{outline:3px solid #a46b32;outline-offset:3px}
+          .ui-rc2 main .contact-methods article .btn{max-width:100%;text-align:center}
+          @media(max-width:480px){.ui-rc2 main :is(.rr-actions,.contact-next .actions,.cta-links)>.btn{flex:1 1 100%;justify-content:center}.ui-rc2 main .rr-job-heading{flex-wrap:wrap}.ui-rc2 main .rr-job-heading time{white-space:normal;overflow-wrap:anywhere}}
+          @media(prefers-reduced-motion:reduce){.ui-rc2 main *, .ui-rc2 main *::before,.ui-rc2 main *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+          </style>"""
+          updated=dict(pages);updated.update({'resume.html':resume,'work.html':work,'contact.html':contact})
+          class Audit(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.refs=[];self.controls=[];self.h1=0;self.main=0;self.images=[];self.downloads=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='h1':self.h1+=1
+                  if tag=='main':self.main+=1
+                  if 'id' in a:self.ids.append(a['id'])
+                  if tag=='img':self.images.append(a)
+                  if 'download' in a:self.downloads.append(a.get('href'))
+                  for k in ('href','src','poster','data-video'):
+                      if k in a:self.refs.append((tag,k,a[k]))
+                  for k in ('data-case','aria-controls'):
+                      if k in a:self.controls.append((tag,k,a[k]))
+          def parse(s):
+              a=Audit();a.feed(s);return a
+          parsed={}
+          for name,html in updated.items():
+              html=once(html,'3.15-homepage-review','3.15-consolidated-review')
+              html=once(html,'</head>',css+'</head>')
+              a,b=parse(pages[name]),parse(html)
+              assert Counter(a.ids)==Counter(b.ids) and len(b.ids)==len(set(b.ids)),name
+              assert Counter(a.controls)==Counter(b.controls),name
+              assert not Counter(a.refs)-Counter(b.refs),name
+              expected=Counter([('a','href','resume.html')]) if name=='contact.html' else Counter()
+              assert Counter(b.refs)-Counter(a.refs)==expected,name
+              assert b.h1==b.main==1 and 'content="noindex,nofollow" name="robots"' in html,name
+              assert all('alt' in i and i.get('width') and i.get('height') for i in b.images),name
+              parsed[name]=b
+              (root/name).write_text(html,encoding='utf-8')
+          count=0
+          for name,a in parsed.items():
+              for tag,k,h in a.refs:
+                  if k not in ('href','src','poster'):continue
+                  u=urlsplit(h)
+                  if u.scheme or u.netloc:continue
+                  target=root/unquote(u.path) if u.path else root/name
+                  assert target.is_file(),(name,h)
+                  if u.fragment and target.name in parsed:assert unquote(u.fragment) in parsed[target.name].ids,(name,h)
+                  count+=1
+          assert [(name,d) for name,a in parsed.items() for d in a.downloads]==[('resume.html','downloads/Dwi_Setyo_Utomo_Resume.pdf')]
+          assert all(sha256(p.read_bytes()).hexdigest()==h for p,h in preserved.items())
+          assert sum(p.is_file() for p in root.rglob('*'))==69
+          print('Phases 10-14 HTML passed: aligned resume, gallery evidence, recruitment contact, shared design and responsive refinements; all 69 paths preserved; local references checked:',count)
+          PYTHON
+      - name: V3.15 phase 10 - build and validate text-based CV
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/v315-pdf-env
+          /tmp/v315-pdf-env/bin/pip install --disable-pip-version-check weasyprint==68.0 pymupdf
+          /tmp/v315-pdf-env/bin/python - <<'PYTHON'
+          import fitz
+          with fitz.open('_site/downloads/Dwi_Setyo_Utomo_Resume.pdf') as d:
+              assert 'DWI SETYO UTOMO' in ' '.join(p.get_text() for p in d).upper()
+          PYTHON
+          /tmp/v315-pdf-env/bin/python -m weasyprint ui-v314/cv-v315.html _site/downloads/Dwi_Setyo_Utomo_Resume.pdf
+          /tmp/v315-pdf-env/bin/python - <<'PYTHON'
+          from pathlib import Path
+          import fitz
+          with fitz.open('_site/downloads/Dwi_Setyo_Utomo_Resume.pdf') as d:
+              assert len(d)==1
+              p=d[0]
+              assert abs(p.rect.width-595.28)<2 and abs(p.rect.height-841.89)<2
+              cv=' '.join(p.get_text().split())
+              p.get_pixmap(matrix=fitz.Matrix(1.4,1.4)).save('/tmp/v315-cv-1.png')
+              assert all(b[0]>=20 and b[1]>=20 and b[2]<=p.rect.width-20 and b[3]<=p.rect.height-20 for b in p.get_text('blocks')), 'text outside safe page bounds'
+          resume=Path('_site/resume.html').read_text()
+          for marker in ['17 Agustus–17 November 2026','8 Juli–13 Agustus 2026','Desember 2025–Juni 2026','November 2024–November 2025','April–Oktober 2024','Mei 2014–Maret 2024','Maret 2012–April 2014','CV Cahaya Globalindo Utama','PT SILINDO','CV Nuansa Sukses Sejahtera','JC Sticker','TRC Salatiga','D1 Administrasi Perkantoran']:
+              assert marker in cv and marker in resume,marker
+          for marker in ['Manajemen Tim | Operasional Bisnis | Pemasaran Digital','60 karya kreatif','35 SKU','58 kandidat KOL','15 prioritas; bukan kerja sama','ROAS kampanye 6x (bukan laba)','16 orang','bukan bawahan langsung','10 anggota tim']:
+              assert marker in cv,marker
+          assert len(cv)>1800 and Path('/tmp/v315-cv-1.png').is_file()
+          assert len(list(Path('_site/downloads').glob('*.pdf')))==1
+          print('CV PASS: one A4 page, machine-readable text, seven career periods and core facts aligned. ATS compatibility not independently scored.')
+          PYTHON
+      - name: V3.15 phase 15 - JavaScript syntax and file integrity
+        run: |
+          set -euo pipefail
+          for script in _site/*.js; do node --check "$script"; done
+          test "$(find _site -type f | wc -l)" -eq 69
+          echo 'Technical static QA PASS'
+      - name: V3.15 phase 16 - simulated recruiter and hiring-manager evidence review
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          root=Path('_site')
+          home=(root/'index.html').read_text()
+          resume=(root/'resume.html').read_text()
+          case=(root/'case-studies.html').read_text()
+          work=(root/'work.html').read_text()
+          contact=(root/'contact.html').read_text()
+          checks={
+              'HR: positioning and CTA':all(x in home for x in ['Manajemen Tim · Operasional Bisnis · Pemasaran Digital','Ringkasan eksekutif','Kompetensi utama','href="resume.html"','href="contact.html"']),
+              'HR: career chronology and CV':all(x in resume for x in ['17 Agustus–17 November 2026','8 Juli–13 Agustus 2026','Mei 2014–Maret 2024','D1 Administrasi Perkantoran','Dwi_Setyo_Utomo_Resume.pdf']),
+              'Hiring manager: scope, execution, limits':all(x in case for x in ['6 anggota tim langsung','10 anggota tim dikoordinasikan','16 orang dalam kolaborasi','RANCANGAN · EFEKTIVITAS BELUM DIUKUR','tanpa Boost Ads','bukan uji sebab-akibat','MONITORING · BUKAN SKOR PRODUKTIVITAS']),
+              'Evidence: work separated from personal exploration':all(x in work for x in ['id="film"','id="bukti-tambahan"','id="proyek-pribadi"','bukan proyek klien']),
+              'Recruitment: contact and next step':all(x in contact for x in ['mailto:','https://wa.me/','href="resume.html"','href="case-studies.html"']),
+          }
+          for label,ok in checks.items():
+              assert ok,label
+              print('Simulated review PASS:',label)
+          print('Evidence checklist only; no real recruiter, ATS vendor, or conversion test.')
+          PYTHON
+      - name: V3.15 phase 4–17 - responsive Chromium portfolio components test
+        run: |
+          set -euo pipefail
+          CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -n "$CHROME"
+          export CHROME
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory _site >/tmp/portfolio-http.log 2>&1 &
+          SERVER=$!
+          "$CHROME" --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir=/tmp/portfolio-v315-chrome about:blank >/tmp/portfolio-chrome.log 2>&1 &
+          BROWSER=$!
+          trap 'kill "$SERVER" "$BROWSER" 2>/dev/null || true' EXIT
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          let tabs;
+          for(let i=0;i<160;i++){
+            try{tabs=await (await fetch('http://127.0.0.1:9222/json/list')).json();if(tabs.length)break}catch{}
+            await sleep(250);
+          }
+          assert(tabs?.length,'Chromium unavailable after startup retries');
+          const tab=tabs.find(t=>t.type==='page');
+          const ws=new WebSocket(tab.webSocketDebuggerUrl);
+          await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
+          let id=0;const pending=new Map();
+          ws.addEventListener('message',e=>{const msg=JSON.parse(e.data);const p=pending.get(msg.id);if(p){pending.delete(msg.id);msg.error?p.reject(Error(JSON.stringify(msg.error))):p.resolve(msg.result)}});
+          async function cmd(method,params={}){return new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))})}
+          await cmd('Page.enable');
+          await cmd('Runtime.enable');
+          for(const w of [320,390,768,1440]){
+            await cmd('Emulation.setDeviceMetricsOverride',{width:w,height:900,deviceScaleFactor:1,mobile:false});
+            await cmd('Page.navigate',{url:'http://127.0.0.1:8765/case-studies.html?viewport='+w+'#impact'});
+            let ready=false;
+            for(let i=0;i<60;i++){
+              const r=await cmd('Runtime.evaluate',{expression:"document.readyState==='complete' && location.search==='?viewport="+w+"' && !!document.querySelector('.exec-dashboard')",returnByValue:true});
+              if(r.result.value){ready=true;break}await sleep(150);
+            }
+            assert(ready,'page did not load '+w);
+            const r=await cmd('Runtime.evaluate',{returnByValue:true,expression:JSON.stringify("")&&"(()=>{const d=document.querySelector('.exec-dashboard'), g=d.querySelector('.exec-grid'), tiles=[...g.querySelectorAll('.exec-metric')], bars=[...g.querySelectorAll('.exec-fill')], target=document.querySelector('.exec-targets');return {viewport:innerWidth,cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,overflow:d.scrollWidth>d.clientWidth+2,gridOverflow:g.scrollWidth>g.clientWidth+2,tiles:tiles.length,cardOverflow:tiles.some(e=>e.scrollWidth>e.clientWidth+2),targetOverflow:target.scrollWidth>target.clientWidth+2,barErrors:bars.map(e=>Math.abs(e.getBoundingClientRect().width-e.parentElement.getBoundingClientRect().width*Number(e.dataset.value)/Number(e.dataset.scale))),barCount:bars.length}})()"});
+            const v=r.result.value;assert(v,'layout evaluation failed');
+            assert.equal(v.viewport,w);assert.equal(v.tiles,4);assert.equal(v.barCount,8);
+            assert.equal(v.cols,w<=680?1:2);
+            assert(!v.overflow&&!v.gridOverflow&&!v.cardOverflow&&!v.targetOverflow,JSON.stringify(v));
+            assert(v.barErrors.every(x=>x<=1.2),JSON.stringify(v));
+            console.log('Dashboard viewport '+w+'px PASS: '+v.cols+' columns, no component overflow, proportional bar widths, target cards visible.');
+            const arch=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const ids=['riwayat-iklan','impact','evaluasi-interaksi','output-produksi','leadership','work','metodologi'],sections=ids.map(id=>document.getElementById(id)),nav=document.querySelector('.case-reading'),links=[...nav.querySelectorAll('a')],cards=[...document.querySelectorAll('#riwayat-iklan .business-case')];return {ordered:sections.every((s,i)=>i===0||!!(sections[i-1].compareDocumentPosition(s)&Node.DOCUMENT_POSITION_FOLLOWING)),links:links.map(a=>a.getAttribute('href')),cols:getComputedStyle(nav.querySelector('.case-reading-grid')).gridTemplateColumns.split(' ').length,overflow:nav.scrollWidth>nav.clientWidth+2||links.some(a=>a.scrollWidth>a.clientWidth+2),cards:cards.length,disclosures:cards.every(a=>!!a.querySelector('.business-detail summary')),boost:document.getElementById('evaluasi-interaksi').innerText.includes('tanpa Boost Ads')}})()"});
+            const z=arch.result.value;assert(z,'architecture evaluation failed');
+            assert(z.ordered&&z.cards===4&&z.disclosures&&z.boost&&!z.overflow,JSON.stringify(z));
+            assert.deepEqual(z.links,['#riwayat-iklan','#impact','#evaluasi-interaksi','#output-produksi','#leadership','#work','#metodologi']);
+            assert.equal(z.cols,w<=420?1:w<=760?2:3);
+            console.log('Architecture viewport '+w+'px PASS: seven valid navigation anchors, section order, four case disclosures, Boost Ads context and no reading-map overflow.');
+            const lp=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const s=document.getElementById('leadership'), panels=[...s.querySelectorAll('.lm-panel')], scopes=[...s.querySelectorAll('.lm-scope-grid article')], actual=[...s.querySelectorAll('.lm-actual-grid article')], d=s.querySelector('details');d.open=true;const fw=[...s.querySelectorAll('.fw')];return {panels:panels.length,scopes:scopes.length,actual:actual.length,frameworks:fw.length,scopeCols:getComputedStyle(s.querySelector('.lm-scope-grid')).gridTemplateColumns.split(' ').length,actualCols:getComputedStyle(s.querySelector('.lm-actual-grid')).gridTemplateColumns.split(' ').length,overflow:[...panels,...scopes,...actual,...fw].some(e=>e.scrollWidth>e.clientWidth+2),frameworkVisible:fw.every(e=>e.getBoundingClientRect().height>0),labels:s.innerText.includes('PRAKTIK KERJA TERDOKUMENTASI')&&s.innerText.includes('RANCANGAN · EFEKTIVITAS BELUM DIUKUR')}})()"});
+            const q=lp.result.value;assert(q,'leadership evaluation failed');
+            assert(q.panels===3&&q.scopes===3&&q.actual===4&&q.frameworks===5&&q.frameworkVisible&&q.labels&&!q.overflow,JSON.stringify(q));
+            assert.equal(q.scopeCols,w<=520?1:w<=760?2:3);assert.equal(q.actualCols,w<=520?1:2);
+            console.log('Leadership viewport '+w+'px PASS: three scopes, four documented practices, five proposed frameworks visible, clear status separation and no component overflow.');
+            const op=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const s=document.getElementById('output-produksi'),g=s.querySelector('.op-grid'),panels=[...g.querySelectorAll('.op-panel')],stacks=[...g.querySelectorAll('.op-stack')],segments=[...g.querySelectorAll('.op-stack>span')];return {panels:panels.map(e=>e.dataset.op),stacks:stacks.length,cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,overflow:[g,...panels,...g.querySelectorAll('.op-stat,.op-table')].some(e=>e.scrollWidth>e.clientWidth+2),errors:segments.map(e=>Math.abs(e.getBoundingClientRect().width-e.parentElement.getBoundingClientRect().width*Number(e.dataset.count)/Number(e.dataset.total))),tableRows:g.querySelectorAll('.op-table [role=row]').length,labels:s.innerText.includes('RENCANA · SNAPSHOT KALENDER')&&s.innerText.includes('RISET · BUKAN KERJA SAMA')&&s.innerText.includes('MONITORING · BUKAN SKOR PRODUKTIVITAS')}})()"});
+            const o=op.result.value;assert(o,'operational evaluation failed');
+            assert.deepEqual(o.panels,['plan','production','audit','kol','monitor']);
+            assert(o.stacks===5&&o.tableRows===4&&o.labels&&!o.overflow,JSON.stringify(o));
+            assert.equal(o.cols,w<=760?1:2);assert(o.errors.every(x=>x<=1.2),JSON.stringify(o));
+            console.log('Operational viewport '+w+'px PASS: five panels, five proportional breakdowns, inventory table, distinct measurement labels and no component overflow.');
+            const md=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const s=document.getElementById('metodologi'),d=s.querySelector('details'),g=s.querySelector('.md-grid'),groups=[...g.querySelectorAll('.md-group')];d.open=true;return {groups:groups.length,cols:getComputedStyle(g).gridTemplateColumns.split(' ').length,overflow:[d,g,...groups].some(e=>e.scrollWidth>e.clientWidth+2),visible:groups.every(e=>e.getBoundingClientRect().height>0),links:[...g.querySelectorAll('a')].every(a=>!!document.getElementById(a.hash.slice(1))),limits:s.innerText.includes('ROAS JC tidak tersedia')&&s.innerText.includes('bukan uji sebab-akibat')}})()"});
+            const m=md.result.value;assert(m,'methodology evaluation failed');
+            assert(m.groups===5&&m.visible&&m.links&&m.limits&&!m.overflow,JSON.stringify(m));
+            assert.equal(m.cols,w<=680?1:2);
+            console.log('Methodology viewport '+w+'px PASS: five readable groups, two valid source-section links, disclosure opens and no component overflow.');
+            await cmd('Page.navigate',{url:'http://127.0.0.1:8765/index.html?homeviewport='+w});
+            let loaded=false;
+            for(let i=0;i<60;i++){
+              const rr=await cmd('Runtime.evaluate',{expression:"document.readyState==='complete' && location.search==='?homeviewport="+w+"' && !!document.querySelector('.intro-actions')",returnByValue:true});
+              if(rr.result.value){loaded=true;break}await sleep(150);
+            }
+            assert(loaded,'homepage did not load '+w);
+            const hr=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const a=document.querySelector('.intro-actions'),links=[...a.querySelectorAll('a')],ids=['impact','business-impact','work-summary','selected-projects'],ss=ids.map(id=>document.getElementById(id));return {ctas:links.map(l=>l.getAttribute('href')),primary:a.querySelector('.primary').getAttribute('href'),order:ss.every((s,i)=>i===0||!!(ss[i-1].compareDocumentPosition(s)&Node.DOCUMENT_POSITION_FOLLOWING)),skills:document.querySelectorAll('#business-impact .skills-v34 article').length,overflow:[a,...links,...document.querySelectorAll('#impact .key-results>div')].some(e=>e.scrollWidth>e.clientWidth+2),touch:links.every(l=>l.getBoundingClientRect().height>=44),profile:document.querySelector('.roleline').innerText.includes('Manajemen Tim')}})()"});
+            const h=hr.result.value;assert(h,'homepage evaluation failed');
+            assert.deepEqual(h.ctas,['case-studies.html','resume.html','work.html','contact.html']);
+            assert(h.primary==='case-studies.html'&&h.order&&h.skills===4&&!h.overflow&&h.touch&&h.profile,JSON.stringify(h));
+            console.log('Homepage viewport '+w+'px PASS: four recruiter CTAs, minimum touch size, executive reading order, four competencies and no tested component overflow.');
+            for(const page of ['resume.html','work.html','contact.html']){
+              await cmd('Page.navigate',{url:'http://127.0.0.1:8765/'+page+'?finalviewport='+w});
+              let loaded=false;
+              for(let i=0;i<80;i++){
+                const rr=await cmd('Runtime.evaluate',{expression:"document.readyState==='complete' && location.pathname.endsWith('/"+page+"') && location.search==='?finalviewport="+w+"'",returnByValue:true});
+                if(rr.result.value){loaded=true;break}await sleep(150);
+              }
+              assert(loaded,'page did not load '+page+' '+w);
+              const rr=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const main=document.querySelector('main');const items=[...main.querySelectorAll('.rr-job,.rr-actions,.gallery-card,.contact-methods article,.contact-next .actions')].filter(e=>e.getBoundingClientRect().width>0);return {viewport:innerWidth,overflow:items.some(e=>e.scrollWidth>e.clientWidth+2),docOverflow:document.documentElement.scrollWidth>innerWidth+2,headings:main.querySelectorAll('h1').length,nav:!!document.querySelector('#navlinks'),cta:[...main.querySelectorAll('a.btn')].filter(e=>e.getBoundingClientRect().height>0).every(e=>e.getBoundingClientRect().height>=44),resume:!!main.querySelector('a[download][href=\"downloads/Dwi_Setyo_Utomo_Resume.pdf\"]'),gallery:!!main.querySelector('.gallery-viewbar'),contact:!!main.querySelector('a[href^=\"mailto:\"]')&&!!main.querySelector('a[href=\"resume.html\"]')}})()"});
+              const k=rr.result.value;assert(k&&k.viewport===w&&k.headings===1&&k.nav&&!k.overflow&&!k.docOverflow&&k.cta,JSON.stringify(k));
+              assert(page==='resume.html'?k.resume:page==='work.html'?k.gallery:k.contact,JSON.stringify(k));
+              if(page==='work.html'){
+                const gg=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const a=document.querySelector('[data-gallery-view=strategy]'),b=document.querySelector('[data-gallery-view=all]');a.click();const filtered=document.getElementById('film').hidden&&!document.getElementById('bukti-tambahan').hidden&&document.getElementById('proyek-pribadi').hidden;b.click();return filtered&&!document.getElementById('film').hidden&&!document.getElementById('proyek-pribadi').hidden})()"});
+                assert(gg.result.value,'gallery filter failed');
+              }
+              if(page==='resume.html'){
+                const dd=await cmd('Runtime.evaluate',{returnByValue:true,expression:"(()=>{const d=document.querySelector('.rr-job details');d.open=true;const ok=d.querySelector('ul').getBoundingClientRect().height>0;d.open=false;return ok&&document.querySelectorAll('.rr-job').length===7})()"});
+                assert(dd.result.value,'resume history/disclosure failed');
+              }
+              console.log('Final QA '+page+' '+w+'px PASS: viewport, CTA, page structure and relevant interactions.');
+            }
+
+
+
+
+
+          }
+          ws.close();
+          NODE
+      - name: Verify approved artifact and promote production metadata
+        run: |
+          set -euo pipefail
+          /tmp/v315-pdf-env/bin/python - <<'PYTHON'
+          from pathlib import Path
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          import fitz
+          root=Path('_site')
+          files={p.relative_to(root).as_posix():p for p in root.rglob('*') if p.is_file()}
+          assert len(files)==69 and '.nojekyll' in files
+          manifest=''.join(f'{name}\t{sha256(p.read_bytes()).hexdigest()}\n' for name,p in sorted(files.items()) if not name.endswith('.pdf') and name!='.nojekyll')
+          assert sha256(manifest.encode()).hexdigest()=='5d1f0628556a6f18a7c220bb540aefd327d05f501b4b974d73b6cd3b48626d03','rebuilt site differs from approved staging artifact'
+          cv=files['downloads/Dwi_Setyo_Utomo_Resume.pdf']
+          with fitz.open(cv) as d:
+              assert len(d)==1
+              t=' '.join(' '.join(p.get_text() for p in d).split())
+              assert sha256(t.encode()).hexdigest()=='4308ade80d832671c02a53d1be19d82e0ae7e215c60c59ba11e7b7564bcd57b0','CV text differs from approved artifact'
+          from urllib.request import urlopen,Request
+          try:
+              with urlopen(Request('https://dwisetyoutomo.github.io/Portofolio-Staging/downloads/Dwi_Setyo_Utomo_Resume.pdf?approved=329b9dd5',headers={'User-Agent':'Portfolio-release-verifier'}),timeout=12) as res:
+                  b=res.read()
+              if sha256(b).hexdigest()=='d352b4640524bf13c21b31b64d3a7a0a375cf77177a1d870b105e94c3e342575':
+                  cv.write_bytes(b)
+                  print('Exact approved CV artifact retained.')
+              else:print('Validated rebuilt CV retained; text identical.')
+          except Exception as e:print('Staging HTTP unavailable; validated rebuilt CV retained:',type(e).__name__)
+          print('Approved site manifest matched; CV text matched; production promotion only.')
+          expected={'index.html':'9efd2a602cb628474880dc03fc84996dfe1d02f290b92d8a935d4ba0b9a2be05','resume.html':'8c8caf172fdf95098a8bade3f2c464051680a8c39ad9f68737bfab4c3796b3a3','work.html':'62479d0fc0881da38ab1cc735f64f16445dc1cdc8982142ce375c42de7d0e739','case-studies.html':'a7facc65690d4d8cc79fc3b9795545a4da90bc1a5cb41f83b8076d380200dd11','contact.html':'46c5b1e62487c70b1058993a3cc23505c2f1c31f326034987af2aebf444944e5'}
+          class Meta(HTMLParser):
+              def __init__(self):super().__init__();self.robots=[];self.canonical=[];self.og=[];self.version=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and a.get('name')=='robots':self.robots.append(a.get('content'))
+                  if tag=='meta' and a.get('name')=='portfolio-version':self.version.append(a.get('content'))
+                  if tag=='link' and a.get('rel')=='canonical':self.canonical.append(a.get('href'))
+                  if tag=='meta' and a.get('property')=='og:url':self.og.append(a.get('content'))
+          base='https://dwisetyoutomo.github.io/Portofolio/'
+          source='https://dwisetyoutomo.github.io/Portofolio-Staging/'
+          for name,digest in expected.items():
+              p=files[name];h=p.read_text()
+              assert h.count('3.15-consolidated-review')==1
+              assert h.count('content="noindex,nofollow" name="robots"')==1
+              h=h.replace('3.15-consolidated-review','3.15-final').replace('content="noindex,nofollow" name="robots"','content="index,follow" name="robots"').replace(source,base)
+              assert 'Portofolio-Staging' not in h and 'noindex' not in h
+              assert sha256(h.encode()).hexdigest()==digest,name
+              a=Meta();a.feed(h);url=base+('' if name=='index.html' else name)
+              assert a.robots==['index,follow'] and a.version==['3.15-final'] and a.canonical==a.og==[url],name
+              p.write_text(h)
+              print('Production HTML digest PASS:',name,digest)
+          print('V3.15 FINAL promotion PASS: 5 pages, 69 files, approved source and production metadata verified.')
+          PYTHON
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    if: github.repository == 'dwisetyoutomo/Portofolio' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy approved V3.15 FINAL
+        id: deployment
+        uses: actions/deploy-pages@v4
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify public production HTML and CV
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from urllib.request import urlopen,Request
+          from hashlib import sha256
+          import time
+          base='https://dwisetyoutomo.github.io/Portofolio/'
+          expected={'':'9efd2a602cb628474880dc03fc84996dfe1d02f290b92d8a935d4ba0b9a2be05','resume.html':'8c8caf172fdf95098a8bade3f2c464051680a8c39ad9f68737bfab4c3796b3a3','work.html':'62479d0fc0881da38ab1cc735f64f16445dc1cdc8982142ce375c42de7d0e739','case-studies.html':'a7facc65690d4d8cc79fc3b9795545a4da90bc1a5cb41f83b8076d380200dd11','contact.html':'46c5b1e62487c70b1058993a3cc23505c2f1c31f326034987af2aebf444944e5'}
+          for path,digest in expected.items():
+              for attempt in range(8):
+                  try:
+                      with urlopen(Request(base+path+'?release=v315-'+str(attempt),headers={'Cache-Control':'no-cache','User-Agent':'Portfolio-release-verifier'}),timeout=12) as res:
+                          data=res.read()
+                          if res.status==200 and sha256(data).hexdigest()==digest:
+                              print('Public HTTP 200 and exact HTML digest PASS:',base+path);break
+                      print('Waiting for correct public digest',path)
+                  except Exception as e:print('Public check retry',path,type(e).__name__)
+                  time.sleep(4)
+              else:raise RuntimeError('Public production HTML not confirmed: '+path)
+          with urlopen(Request(base+'downloads/Dwi_Setyo_Utomo_Resume.pdf?release=v315',headers={'User-Agent':'Portfolio-release-verifier'}),timeout=15) as res:
+              data=res.read()
+              assert res.status==200 and data.startswith(b'%PDF-')
+              print('Public CV HTTP 200, valid PDF signature:',sha256(data).hexdigest())
+          print('Production public verification PASS.')
+          PYTHON
